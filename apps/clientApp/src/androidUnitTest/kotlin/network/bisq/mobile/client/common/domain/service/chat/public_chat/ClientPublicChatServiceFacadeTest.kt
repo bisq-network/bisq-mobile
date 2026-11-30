@@ -947,15 +947,25 @@ class ClientPublicChatServiceFacadeTest : ClientKoinIntegrationTestBase() {
             assertTrue(facade.deleteChatMessage(CHANNEL_ID, "m1").isSuccess)
             assertTrue(facade.addChatMessageReaction(CHANNEL_ID, "m1", ReactionEnum.THUMBS_UP).isSuccess)
             assertTrue(facade.removeChatMessageReaction(CHANNEL_ID, "m1", reaction()).isSuccess)
-            facade.consumeNotifications(CHANNEL_ID)
 
             coVerify(exactly = 0) { apiGateway.sendTextMessage(any(), any(), any(), any()) }
             coVerify(exactly = 0) { apiGateway.editMessage(any(), any(), any()) }
             coVerify(exactly = 0) { apiGateway.deleteMessage(any(), any()) }
             coVerify(exactly = 0) { apiGateway.addChatMessageReaction(any(), any(), any(), any()) }
             coVerify(exactly = 0) { apiGateway.removeChatMessageReaction(any(), any(), any()) }
+            verify(exactly = 5) { globalUiManager.showSnackbar(any(), any(), any(), any()) }
+        }
+
+    /** Opening a thread consumes on its own, so in demo it is skipped without telling the user off. */
+    @Test
+    fun `consuming notifications in demo mode is skipped without a snackbar`() =
+        runTest {
+            ApplicationBootstrapFacade.isDemo = true
+
+            facade.consumeNotifications(CHANNEL_ID)
+
             coVerify(exactly = 0) { apiGateway.consumeNotifications(any()) }
-            verify(exactly = 6) { globalUiManager.showSnackbar(any(), any(), any(), any()) }
+            verify(exactly = 0) { globalUiManager.showSnackbar(any(), any(), any(), any()) }
         }
 
     // Teardown

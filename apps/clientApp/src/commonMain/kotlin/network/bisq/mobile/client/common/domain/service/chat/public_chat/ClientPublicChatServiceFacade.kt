@@ -34,6 +34,7 @@ import network.bisq.mobile.data.replicated.chat.reactions.ReactionEnum
 import network.bisq.mobile.data.replicated.user.profile.UserProfileVO
 import network.bisq.mobile.data.replicated.user.profile.UserProfileVOExtension.id
 import network.bisq.mobile.data.service.ServiceFacade
+import network.bisq.mobile.data.service.bootstrap.ApplicationBootstrapFacade
 import network.bisq.mobile.data.service.chat.public_chat.PublicChatNotAuthorException
 import network.bisq.mobile.data.service.chat.public_chat.PublicChatRemovalRejectedException
 import network.bisq.mobile.data.service.chat.public_chat.PublicChatSendRefusedException
@@ -190,7 +191,8 @@ class ClientPublicChatServiceFacade(
     }
 
     override suspend fun consumeNotifications(channelId: String) {
-        if (globalUiManager.notifyIfDemoModeRestricted()) return
+        // Silent in demo: opening a thread consumes on its own, so it is no user action to refuse.
+        if (ApplicationBootstrapFacade.isDemo) return
         apiGateway
             .consumeNotifications(channelId)
             // The channel id is logged, unlike private chat's: "discussion.bisq" names a public room,

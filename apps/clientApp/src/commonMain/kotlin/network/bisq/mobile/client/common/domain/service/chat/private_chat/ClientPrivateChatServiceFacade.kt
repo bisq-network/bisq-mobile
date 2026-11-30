@@ -21,6 +21,7 @@ import network.bisq.mobile.data.replicated.chat.two_party.TwoPartyPrivateChatCha
 import network.bisq.mobile.data.replicated.chat.two_party.TwoPartyPrivateChatMessageReaction
 import network.bisq.mobile.data.replicated.user.profile.UserProfileVOExtension.id
 import network.bisq.mobile.data.service.ServiceFacade
+import network.bisq.mobile.data.service.bootstrap.ApplicationBootstrapFacade
 import network.bisq.mobile.data.service.chat.private_chat.PrivateChatNotPermittedException
 import network.bisq.mobile.data.service.chat.private_chat.PrivateChatSendRefusedException
 import network.bisq.mobile.data.service.chat.private_chat.PrivateChatSendRejection
@@ -133,7 +134,8 @@ class ClientPrivateChatServiceFacade(
     }
 
     override suspend fun consumeNotifications(channelId: String) {
-        if (globalUiManager.notifyIfDemoModeRestricted()) return
+        // Silent in demo: opening a thread consumes on its own, so it is no user action to refuse.
+        if (ApplicationBootstrapFacade.isDemo) return
         apiGateway
             .consumeNotifications(channelId)
             // The id is left out on purpose: a two-party channel id is derived from the two profile

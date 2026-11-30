@@ -5,6 +5,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -23,6 +24,7 @@ import network.bisq.mobile.data.replicated.chat.reactions.ReactionEnum
 import network.bisq.mobile.data.replicated.chat.two_party.TwoPartyPrivateChatMessageReaction
 import network.bisq.mobile.data.replicated.user.profile.UserProfileVO
 import network.bisq.mobile.data.replicated.user.profile.createMockUserProfile
+import network.bisq.mobile.data.service.bootstrap.ApplicationBootstrapFacade
 import network.bisq.mobile.data.service.chat.private_chat.PrivateChatNotPermittedException
 import network.bisq.mobile.data.service.chat.private_chat.PrivateChatSendRefusedException
 import network.bisq.mobile.data.service.chat.private_chat.PrivateChatSendRejection
@@ -59,6 +61,21 @@ class ClientPrivateChatServiceFacadeTest : ClientKoinIntegrationTestBase() {
         coEvery { apiGateway.subscribeReactions() } returns reactionsObserver
         facade = ClientPrivateChatServiceFacade(apiGateway, json, globalUiManager, testDispatcher)
     }
+
+    /** Opening a conversation consumes on its own, so in demo it is skipped without telling the user off. */
+    @Test
+    fun `consuming notifications in demo mode is skipped without a snackbar`() =
+        runTest {
+            ApplicationBootstrapFacade.isDemo = true
+            try {
+                facade.consumeNotifications("channel-id")
+
+                coVerify(exactly = 0) { apiGateway.consumeNotifications(any()) }
+                verify(exactly = 0) { globalUiManager.showSnackbar(any(), any(), any(), any()) }
+            } finally {
+                ApplicationBootstrapFacade.isDemo = false
+            }
+        }
 
     /**
      * A pairing without `PRIVATE_CHAT_CHANNELS` still reaches this call. Presenters live in
