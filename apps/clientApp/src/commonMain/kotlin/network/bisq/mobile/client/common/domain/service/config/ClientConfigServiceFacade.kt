@@ -87,6 +87,8 @@ class ClientConfigServiceFacade(
     }
 
     private suspend fun loadConfig() {
+        // A reload is a (re-)pairing: the previous handshake's features must not outlive it.
+        _supportedFeatures.value = emptySet()
         val hostHash = parseUrl(sensitiveSettingsRepository.fetch().bisqApiUrl)?.host?.let { hashTrustedNodeHost(it) }
 
         val cached = resultCatching { configCacheRepository.get() }.getOrNull()

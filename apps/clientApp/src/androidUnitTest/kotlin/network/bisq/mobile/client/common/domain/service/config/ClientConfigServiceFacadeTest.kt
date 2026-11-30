@@ -215,6 +215,21 @@ class ClientConfigServiceFacadeTest : ClientKoinIntegrationTestBase() {
             coVerify(exactly = 0) { configApiGateway.getTradeAmountLimits() }
         }
 
+    @Test
+    fun `re-pairing drops the previous handshake's features until the new handshake lands`() =
+        runTest {
+            nodeInfo.value = ApiInfoDto(version, features = advertised.toList())
+            facade.activate()
+            advanceUntilIdle()
+            assertEquals(advertised, facade.supportedFeatures.value)
+
+            nodeInfo.value = null
+            settingsFlow.value = settingsFlow.value.copy(clientId = "fresh-pairing")
+            advanceUntilIdle()
+
+            assertEquals(emptySet(), facade.supportedFeatures.value)
+        }
+
     /** Capabilities fail closed: a cache from an earlier session never stands in for this node's handshake. */
     @Test
     fun `pending handshake does not expose cached features`() =
