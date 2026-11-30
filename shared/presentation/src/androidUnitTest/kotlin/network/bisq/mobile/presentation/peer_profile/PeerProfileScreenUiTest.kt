@@ -16,14 +16,18 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.advanceUntilIdle
+import network.bisq.mobile.data.replicated.user.contact_list.ContactListEntryVO
+import network.bisq.mobile.data.replicated.user.contact_list.ContactReasonEnum
 import network.bisq.mobile.data.replicated.user.profile.UserProfileVO
 import network.bisq.mobile.data.replicated.user.profile.createMockUserProfile
 import network.bisq.mobile.data.replicated.user.reputation.ReputationScoreVO
 import network.bisq.mobile.data.service.chat.private_chat.PrivateChatServiceFacade
+import network.bisq.mobile.data.service.contacts.ContactsServiceFacade
 import network.bisq.mobile.data.service.offers.AuthorOffersSnapshot
 import network.bisq.mobile.data.service.reputation.ReputationServiceFacade
 import network.bisq.mobile.data.service.user_profile.UserProfileServiceFacade
 import network.bisq.mobile.domain.core.pagination.PaginatedResponse
+import network.bisq.mobile.domain.service.community.CommunitySegment
 import network.bisq.mobile.i18n.i18n
 import network.bisq.mobile.presentation.common.test_utils.FakeConfigServiceFacade
 import network.bisq.mobile.presentation.common.ui.components.molecules.ITopBarPresenter
@@ -57,6 +61,9 @@ class PeerProfileScreenUiTest : PresentationInjectComposeUiTestBase() {
     private lateinit var reputationServiceFacade: ReputationServiceFacade
     private lateinit var privateChatServiceFacade: PrivateChatServiceFacade
     private lateinit var mainPresenter: MainPresenter
+    private lateinit var contactsServiceFacade: ContactsServiceFacade
+    private lateinit var contacts: MutableStateFlow<List<ContactListEntryVO>>
+    private lateinit var liveSegments: MutableStateFlow<Set<CommunitySegment>>
 
     private lateinit var ignoredProfileIds: MutableStateFlow<Set<String>>
     private lateinit var ownProfiles: MutableStateFlow<List<UserProfileVO>>
@@ -85,12 +92,9 @@ class PeerProfileScreenUiTest : PresentationInjectComposeUiTestBase() {
                         userProfileServiceFacade,
                         reputationServiceFacade,
                         privateChatServiceFacade,
+                        contactsServiceFacade,
                         mockk {
-                            every { contacts } returns MutableStateFlow(emptyList())
-                            every { isLoaded } returns MutableStateFlow(true)
-                        },
-                        mockk {
-                            every { liveSegments } returns MutableStateFlow(emptySet())
+                            every { liveSegments } returns this@PeerProfileScreenUiTest.liveSegments
                         },
                         mockk(relaxed = true) {
                             coEvery { offersByAuthor(any()) } returns AuthorOffersSnapshot(emptyList(), mayBeIncomplete = false)
@@ -121,6 +125,13 @@ class PeerProfileScreenUiTest : PresentationInjectComposeUiTestBase() {
         reputationServiceFacade = mockk(relaxed = true)
         privateChatServiceFacade = mockk(relaxed = true)
         mainPresenter = mockk(relaxed = true)
+        contacts = MutableStateFlow(emptyList())
+        liveSegments = MutableStateFlow(emptySet())
+        contactsServiceFacade =
+            mockk(relaxed = true) {
+                every { contacts } returns this@PeerProfileScreenUiTest.contacts
+                every { isLoaded } returns MutableStateFlow(true)
+            }
 
         every { userProfileServiceFacade.ignoredProfileIds } returns ignoredProfileIds
         every { userProfileServiceFacade.userProfiles } returns ownProfiles
@@ -135,6 +146,16 @@ class PeerProfileScreenUiTest : PresentationInjectComposeUiTestBase() {
     private fun renderScreen(profileId: String = PEER_ID) {
         setInjectTestContent { PeerProfileScreen(profileId) }
     }
+
+    private fun contactEntry(tag: String? = null) =
+        ContactListEntryVO(
+            userProfile = peer,
+            date = 1_700_000_000_000,
+            contactReason = ContactReasonEnum.MANUALLY_ADDED,
+            trustScore = null,
+            tag = tag,
+            notes = null,
+        )
 
     private fun ignoreButtonText(): String = "chat.message.contextMenu.ignoreUser".i18n()
 
@@ -196,9 +217,9 @@ class PeerProfileScreenUiTest : PresentationInjectComposeUiTestBase() {
         }
 
     @Test
-    fun `when the peer is unknown then no retry is offered`() =
+    fun `when the peer is unknown then a retry is offered and nothing can be removed`() =
         runTest {
-            // A peer the network genuinely does not know will never resolve, so a retry would loop.
+            // Not-found can be transient (peer offline past the profile TTL, node still syncing).
             coEvery { userProfileServiceFacade.findUserProfile(PEER_ID) } returns null
 
             renderScreen()
@@ -206,7 +227,53 @@ class PeerProfileScreenUiTest : PresentationInjectComposeUiTestBase() {
             composeTestRule.waitForIdle()
 
             composeTestRule.onNodeWithText("mobile.peerProfile.notFound".i18n()).assertIsDisplayed()
-            composeTestRule.onNodeWithText(retryButtonText()).assertDoesNotExist()
+            composeTestRule.onNodeWithText(retryButtonText()).assertIsDisplayed()
+            composeTestRule.onNodeWithText("mobile.peerProfile.contacts.remove".i18n()).assertDoesNotExist()
+        }
+
+    @Test
+    fun `when a contact is not found then its saved identity shows and removal is confirmed first`() =
+        runTest {
+            coEvery { userProfileServiceFacade.findUserProfile(PEER_ID) } returns null
+            coEvery { contactsServiceFacade.removeContact(PEER_ID) } returns Result.success(true)
+            liveSegments.value = setOf(CommunitySegment.CONTACTS)
+            contacts.value = listOf(contactEntry(tag = "Reliable SEPA trader"))
+
+            renderScreen()
+            advanceUntilIdle()
+            composeTestRule.waitForIdle()
+
+            composeTestRule.onNodeWithText(PEER_ID).assertIsDisplayed()
+            composeTestRule.onNodeWithText("Reliable SEPA trader").assertIsDisplayed()
+            composeTestRule.onNodeWithText("mobile.peerProfile.contactNotFound.body".i18n()).assertIsDisplayed()
+            composeTestRule.onNodeWithText("mobile.peerProfile.contactNotFound.retry".i18n()).assertIsDisplayed()
+
+            composeTestRule.onNodeWithText("mobile.peerProfile.contacts.remove".i18n()).performClick()
+            composeTestRule.waitForIdle()
+            coVerify(exactly = 0) { contactsServiceFacade.removeContact(any()) }
+            composeTestRule.onNodeWithText("mobile.community.contacts.remove.headline".i18n()).assertIsDisplayed()
+
+            composeTestRule.onNodeWithContentDescription(DIALOG_CONFIRM).performClick()
+            advanceUntilIdle()
+            composeTestRule.waitForIdle()
+
+            coVerify(exactly = 1) { contactsServiceFacade.removeContact(PEER_ID) }
+        }
+
+    @Test
+    fun `when a contact fails to load then it is still named but cannot be removed`() =
+        runTest {
+            coEvery { userProfileServiceFacade.findUserProfile(PEER_ID) } throws RuntimeException("connection lost")
+            liveSegments.value = setOf(CommunitySegment.CONTACTS)
+            contacts.value = listOf(contactEntry())
+
+            renderScreen()
+            advanceUntilIdle()
+            composeTestRule.waitForIdle()
+
+            composeTestRule.onNodeWithText(PEER_ID).assertIsDisplayed()
+            composeTestRule.onNodeWithText("mobile.peerProfile.contactLoadFailed.body".i18n()).assertIsDisplayed()
+            composeTestRule.onNodeWithText("mobile.peerProfile.contacts.remove".i18n()).assertDoesNotExist()
         }
 
     @Test

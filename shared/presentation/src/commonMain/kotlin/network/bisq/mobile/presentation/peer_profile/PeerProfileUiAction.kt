@@ -33,7 +33,12 @@ sealed interface PeerProfileUiAction {
 
     data object OnSaveContactDetailsClick : PeerProfileUiAction
 
+    /** Opens the removal confirmation; [OnConfirmRemoveContact] performs it. */
     data object OnRemoveContactClick : PeerProfileUiAction
+
+    data object OnConfirmRemoveContact : PeerProfileUiAction
+
+    data object OnDismissRemoveContactDialog : PeerProfileUiAction
 
     /**
      * A tap on one of the peer's offers in the "Trade again" section. Every row funnels through the

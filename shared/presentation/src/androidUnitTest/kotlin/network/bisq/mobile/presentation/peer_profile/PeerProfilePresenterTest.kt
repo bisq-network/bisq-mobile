@@ -51,8 +51,8 @@ import kotlin.test.assertTrue
  * Behaviour tests for [PeerProfilePresenter] (issue #545).
  *
  * The lookup distinguishes three failure shapes that look alike from the outside — an own profile, a
- * peer the network does not know, and a lookup that could not complete — and only the last offers a
- * retry. Most of what follows pins those apart.
+ * peer the network does not know, and a lookup that could not complete. Most of what follows pins
+ * those apart.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class PeerProfilePresenterTest : PresentationKoinTestBase() {
@@ -242,6 +242,23 @@ class PeerProfilePresenterTest : PresentationKoinTestBase() {
             assertTrue(state.isLoadFailed)
             assertFalse(state.isNotFound)
             assertFalse(state.isLoading)
+        }
+
+    @Test
+    fun `when retry is clicked after not found then the profile loads`() =
+        runTest {
+            coEvery { userProfileServiceFacade.findUserProfile(PEER_ID) } returns null
+            presenter.initialize(PEER_ID)
+            advanceUntilIdle()
+            assertTrue(presenter.uiState.value.isNotFound)
+
+            coEvery { userProfileServiceFacade.findUserProfile(PEER_ID) } returns peer
+            presenter.onAction(PeerProfileUiAction.OnRetryLoadClick)
+            advanceUntilIdle()
+
+            val state = presenter.uiState.value
+            assertFalse(state.isNotFound)
+            assertEquals(peer, state.userProfile)
         }
 
     @Test
@@ -992,6 +1009,7 @@ class PeerProfilePresenterTest : PresentationKoinTestBase() {
             val presenter = presenterWithContact(contactsFacade)
 
             presenter.onAction(PeerProfileUiAction.OnRemoveContactClick)
+            presenter.onAction(PeerProfileUiAction.OnConfirmRemoveContact)
             advanceUntilIdle()
 
             verify(exactly = 0) { analyticsService.track(AnalyticsEvent.Contact.Removed) }
@@ -1000,7 +1018,127 @@ class PeerProfilePresenterTest : PresentationKoinTestBase() {
                     AnalyticsEvent.Contact.ActionFailed(AnalyticsEvent.Contact.FailedAction.REMOVE),
                 )
             }
+            verify {
+                globalUiManager.showSnackbar("mobile.community.contacts.remove.failed".i18n(), any(), any(), any())
+            }
             assertTrue(presenter.isContactActionEnabled.value)
+            assertFalse(presenter.uiState.value.showRemoveContactDialog)
+            verify(exactly = 0) { navigationManager.navigateBack(any()) }
+        }
+
+    // -----------------------------------------------------------------------------------------
+    // Contact removal: confirmation + not-found fallback
+    // -----------------------------------------------------------------------------------------
+
+    @Test
+    fun `remove opens the confirmation and only confirm removes`() =
+        runTest {
+            val contactsFacade =
+                mockk<ContactsServiceFacade>(relaxed = true) {
+                    every { isLoaded } returns MutableStateFlow(true)
+                    every { contacts } returns MutableStateFlow(listOf(contactEntry()))
+                    coEvery { removeContact(any()) } returns Result.success(true)
+                }
+            val presenter = presenterWithContact(contactsFacade)
+
+            presenter.onAction(PeerProfileUiAction.OnRemoveContactClick)
+            advanceUntilIdle()
+            assertTrue(presenter.uiState.value.showRemoveContactDialog)
+            coVerify(exactly = 0) { contactsFacade.removeContact(any()) }
+
+            presenter.onAction(PeerProfileUiAction.OnDismissRemoveContactDialog)
+            assertFalse(presenter.uiState.value.showRemoveContactDialog)
+            coVerify(exactly = 0) { contactsFacade.removeContact(any()) }
+
+            presenter.onAction(PeerProfileUiAction.OnRemoveContactClick)
+            presenter.onAction(PeerProfileUiAction.OnConfirmRemoveContact)
+            advanceUntilIdle()
+
+            coVerify(exactly = 1) { contactsFacade.removeContact(PEER_ID) }
+            verify(exactly = 1) { analyticsService.track(AnalyticsEvent.Contact.Removed) }
+            verify { globalUiManager.showSnackbar("mobile.community.contacts.remove.success".i18n(), any(), any(), any()) }
+            assertFalse(presenter.uiState.value.showRemoveContactDialog)
+            // The profile resolved, so the screen still has something to show: it stays.
+            verify(exactly = 0) { navigationManager.navigateBack(any()) }
+        }
+
+    @Test
+    fun `when a contact is not found then its saved identity is the fallback and removal pops back`() =
+        runTest {
+            coEvery { userProfileServiceFacade.findUserProfile(PEER_ID) } returns null
+            val contactsFacade =
+                mockk<ContactsServiceFacade>(relaxed = true) {
+                    every { isLoaded } returns MutableStateFlow(true)
+                    every { contacts } returns MutableStateFlow(listOf(contactEntry(tag = "SEPA")))
+                    coEvery { removeContact(any()) } returns Result.success(true)
+                }
+            val presenter = presenterWithContact(contactsFacade)
+
+            val state = presenter.uiState.value
+            assertTrue(state.isNotFound)
+            assertTrue(state.showContactFallback)
+            assertEquals(peer, state.contactProfile)
+
+            presenter.onAction(PeerProfileUiAction.OnRemoveContactClick)
+            presenter.onAction(PeerProfileUiAction.OnConfirmRemoveContact)
+            advanceUntilIdle()
+
+            coVerify(exactly = 1) { contactsFacade.removeContact(PEER_ID) }
+            verify { navigationManager.navigateBack(any()) }
+        }
+
+    @Test
+    fun `when the contact list has not loaded then the not-found state does not claim a contact`() =
+        runTest {
+            coEvery { userProfileServiceFacade.findUserProfile(PEER_ID) } returns null
+            val loaded = MutableStateFlow(false)
+            val contactsFacade =
+                mockk<ContactsServiceFacade>(relaxed = true) {
+                    every { isLoaded } returns loaded
+                    every { contacts } returns MutableStateFlow(listOf(contactEntry()))
+                }
+            val presenter = presenterWithContact(contactsFacade)
+
+            assertFalse(presenter.uiState.value.showContactFallback)
+
+            loaded.value = true
+            advanceUntilIdle()
+            assertTrue(presenter.uiState.value.showContactFallback)
+        }
+
+    @Test
+    fun `remove on a peer that is not a contact opens no dialog`() =
+        runTest {
+            coEvery { userProfileServiceFacade.findUserProfile(PEER_ID) } returns null
+            val contactsFacade =
+                mockk<ContactsServiceFacade>(relaxed = true) {
+                    every { isLoaded } returns MutableStateFlow(true)
+                    every { contacts } returns MutableStateFlow(emptyList())
+                }
+            val presenter = presenterWithContact(contactsFacade)
+
+            assertFalse(presenter.uiState.value.showContactFallback)
+            presenter.onAction(PeerProfileUiAction.OnRemoveContactClick)
+            assertFalse(presenter.uiState.value.showRemoveContactDialog)
+        }
+
+    @Test
+    fun `when the contact disappears under an open dialog then the dialog closes`() =
+        runTest {
+            val contacts = MutableStateFlow(listOf(contactEntry()))
+            val contactsFacade =
+                mockk<ContactsServiceFacade>(relaxed = true) {
+                    every { isLoaded } returns MutableStateFlow(true)
+                    every { this@mockk.contacts } returns contacts
+                }
+            val presenter = presenterWithContact(contactsFacade)
+
+            presenter.onAction(PeerProfileUiAction.OnRemoveContactClick)
+            assertTrue(presenter.uiState.value.showRemoveContactDialog)
+
+            contacts.value = emptyList()
+            advanceUntilIdle()
+            assertFalse(presenter.uiState.value.showRemoveContactDialog)
         }
 
     @Test

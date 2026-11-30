@@ -62,6 +62,7 @@ import network.bisq.mobile.presentation.common.ui.utils.ExcludeFromCoverage
 import network.bisq.mobile.presentation.common.ui.utils.RememberPresenterLifecycleBackStackAware
 import network.bisq.mobile.presentation.community.contacts.ContactTagPill
 import network.bisq.mobile.presentation.community.contacts.ContactTrustScoreIndicator
+import network.bisq.mobile.presentation.community.contacts.RemoveContactDialog
 import network.bisq.mobile.presentation.report_user.ReportUserDialog
 import kotlin.math.roundToInt
 
@@ -131,14 +132,23 @@ internal fun PeerProfileScreenContent(
         when {
             uiState.isOwnProfile -> PeerProfileOwnProfileGuard(paddingValues)
 
+            (uiState.isNotFound || uiState.isLoadFailed) && uiState.showContactFallback ->
+                PeerProfileContactFallback(
+                    uiState = uiState,
+                    userProfileIconProvider = userProfileIconProvider,
+                    isContactActionEnabled = isContactActionEnabled,
+                    paddingValues = paddingValues,
+                    onAction = onAction,
+                )
+
+            // Retry on not-found too: the result can be transient (see PeerProfileUiState.isNotFound).
             uiState.isNotFound ->
                 ErrorState(
                     message = "mobile.peerProfile.notFound".i18n(),
                     paddingValues = paddingValues,
+                    onRetry = { onAction(PeerProfileUiAction.OnRetryLoadClick) },
                 )
 
-            // Retry only on a failed lookup — a peer the network genuinely doesn't know will
-            // never resolve, so offering to try again there would just loop the user.
             uiState.isLoadFailed ->
                 ErrorState(
                     message = "mobile.peerProfile.loadFailed".i18n(),
@@ -180,6 +190,16 @@ internal fun PeerProfileScreenContent(
             )
         }
 
+        val contactProfile = uiState.contactProfile
+        if (uiState.showRemoveContactDialog && contactProfile != null) {
+            RemoveContactDialog(
+                peerName = contactProfile.userName,
+                isRemoving = !isContactActionEnabled,
+                onConfirm = { onAction(PeerProfileUiAction.OnConfirmRemoveContact) },
+                onDismiss = { onAction(PeerProfileUiAction.OnDismissRemoveContactDialog) },
+            )
+        }
+
         val draft = uiState.contactDraft
         if (uiState.showEditContactDetailsDialog && draft != null) {
             EditContactDetailsDialog(draft = draft, onAction = onAction)
@@ -191,6 +211,76 @@ internal fun PeerProfileScreenContent(
         )
 
         reportDialog()
+    }
+}
+
+/**
+ * A failed lookup for a saved contact. The contact entry's own profile snapshot still identifies the
+ * peer, so the user can decide whether to keep the entry (its tag and notes may be the only record
+ * of who this was). Removal is offered only for a completed not-found lookup, never for a failed
+ * one: a failed lookup taught the app nothing about the peer.
+ */
+@Composable
+private fun PeerProfileContactFallback(
+    uiState: PeerProfileUiState,
+    userProfileIconProvider: suspend (UserProfileVO) -> PlatformImage,
+    isContactActionEnabled: Boolean,
+    paddingValues: PaddingValues,
+    onAction: (PeerProfileUiAction) -> Unit,
+) {
+    val contactProfile = uiState.contactProfile ?: return
+    val tag = uiState.contactDetails?.tag?.takeIf { it.isNotBlank() }
+    Box(
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .padding(paddingValues)
+                .verticalScroll(rememberScrollState())
+                .padding(BisqUIConstants.ScreenPadding2X),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            UserProfileIcon(
+                userProfile = contactProfile,
+                userProfileIconProvider = userProfileIconProvider,
+                size = 72.dp,
+            )
+            BisqGap.V1()
+            BisqText.H5Regular(text = contactProfile.userName, textAlign = TextAlign.Center)
+            if (tag != null) {
+                BisqGap.VQuarter()
+                BisqText.SmallRegularGrey(text = tag, textAlign = TextAlign.Center)
+            }
+            BisqGap.V2()
+            BisqText.BaseRegular(
+                text =
+                    if (uiState.isNotFound) {
+                        "mobile.peerProfile.contactNotFound.body".i18n()
+                    } else {
+                        "mobile.peerProfile.contactLoadFailed.body".i18n()
+                    },
+                color = if (uiState.isNotFound) BisqTheme.colors.white else BisqTheme.colors.warning,
+                textAlign = TextAlign.Center,
+            )
+            BisqGap.V3()
+            if (uiState.isNotFound) {
+                BisqButton(
+                    text = "mobile.peerProfile.contacts.remove".i18n(),
+                    type = BisqButtonType.Danger,
+                    fullWidth = true,
+                    isLoading = !isContactActionEnabled,
+                    onClick = { onAction(PeerProfileUiAction.OnRemoveContactClick) },
+                )
+                BisqGap.V1()
+            }
+            BisqButton(
+                text = "mobile.peerProfile.contactNotFound.retry".i18n(),
+                type = if (uiState.isNotFound) BisqButtonType.Clear else BisqButtonType.Default,
+                fullWidth = true,
+                disabled = !isContactActionEnabled,
+                onClick = { onAction(PeerProfileUiAction.OnRetryLoadClick) },
+            )
+        }
     }
 }
 
@@ -387,8 +477,9 @@ private fun PeerProfileIgnoreButton(
 }
 
 /**
- * Add/remove this peer from My Contacts. Same neutral outline as the ignore button:
- * both are reversible relationship toggles. Rendered only while the Contacts feature is live
+ * Add/remove this peer from My Contacts. Add uses the same neutral outline as the ignore button;
+ * Remove uses the warning outline because it discards the tag and notes (it opens a confirmation
+ * first) without dominating the other actions. Rendered only while the Contacts feature is live
  * (see [PeerProfileUiState.showContactAction]).
  */
 @Composable
@@ -410,7 +501,7 @@ private fun PeerProfileContactButton(
                 if (isContact) PeerProfileUiAction.OnRemoveContactClick else PeerProfileUiAction.OnAddContactClick,
             )
         },
-        type = BisqButtonType.GreyOutline,
+        type = if (isContact) BisqButtonType.WarningOutline else BisqButtonType.GreyOutline,
         disabled = !isEnabled,
         // Spinner + lock until the contact list snapshot arrives (a node round trip on the
         // Connect app): rendering an active "Add to contacts" from a not-yet-loaded list would
@@ -695,6 +786,36 @@ private fun PeerProfileScreen_NotFoundPreview() = PeerProfilePreview(PeerProfile
 @Preview
 @Composable
 private fun PeerProfileScreen_LoadFailedPreview() = PeerProfilePreview(PeerProfileUiState(isLoading = false, isLoadFailed = true))
+
+private fun previewContactFallbackUiState(
+    isNotFound: Boolean,
+    showRemoveContactDialog: Boolean = false,
+) = PeerProfileUiState(
+    isLoading = false,
+    isNotFound = isNotFound,
+    isLoadFailed = !isNotFound,
+    isContact = true,
+    isContactStateLoading = false,
+    showContactAction = true,
+    contactProfile = createMockUserProfile("OldTimer#4242"),
+    contactDetails = ContactDetailsUiState(tag = "Met in Discussions"),
+    showRemoveContactDialog = showRemoveContactDialog,
+)
+
+@ExcludeFromCoverage
+@Preview
+@Composable
+private fun PeerProfileScreen_ContactNotFoundPreview() = PeerProfilePreview(previewContactFallbackUiState(isNotFound = true))
+
+@ExcludeFromCoverage
+@Preview
+@Composable
+private fun PeerProfileScreen_ContactLoadFailedPreview() = PeerProfilePreview(previewContactFallbackUiState(isNotFound = false))
+
+@ExcludeFromCoverage
+@Preview
+@Composable
+private fun PeerProfileScreen_RemoveContactDialogPreview() = PeerProfilePreview(previewContactFallbackUiState(isNotFound = true, showRemoveContactDialog = true))
 
 @ExcludeFromCoverage
 @Preview
