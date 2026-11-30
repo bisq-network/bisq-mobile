@@ -107,7 +107,7 @@ class PeerProfilePresenterTest : PresentationKoinTestBase() {
             mockk(relaxed = true) {
                 every { scoreByUserProfileId } returns reputationScores
             }
-        privateChatServiceFacade = mockk(relaxed = true) { every { isSupported } returns flowOf(true) }
+        privateChatServiceFacade = mockk(relaxed = true)
 
         // Neutral defaults for the "Trade again" section: no offers, complete view, no history.
         offersServiceFacade =
@@ -584,36 +584,6 @@ class PeerProfilePresenterTest : PresentationKoinTestBase() {
     fun `when the peer is a normal profile then the private message button is offered`() =
         runTest {
             presenter.initialize(PEER_ID)
-            advanceUntilIdle()
-
-            assertTrue(presenter.uiState.value.canSendPrivateMessage)
-        }
-
-    @Test
-    fun `when the node does not support private chat then the button is withheld`() =
-        runTest {
-            every { privateChatServiceFacade.isSupported } returns flowOf(false)
-
-            presenter.initialize(PEER_ID)
-            advanceUntilIdle()
-
-            assertFalse(presenter.uiState.value.canSendPrivateMessage)
-        }
-
-    @Test
-    fun `when the capability manifest arrives late then the button appears without re-navigating`() =
-        runTest {
-            // On Bisq Connect the capability set starts at the legacy baseline and only becomes
-            // accurate once /config/capabilities lands. Reading it once latched the button hidden for
-            // the life of the screen.
-            val isSupported = MutableStateFlow(false)
-            every { privateChatServiceFacade.isSupported } returns isSupported
-
-            presenter.initialize(PEER_ID)
-            advanceUntilIdle()
-            assertFalse(presenter.uiState.value.canSendPrivateMessage, "not advertised yet")
-
-            isSupported.value = true
             advanceUntilIdle()
 
             assertTrue(presenter.uiState.value.canSendPrivateMessage)

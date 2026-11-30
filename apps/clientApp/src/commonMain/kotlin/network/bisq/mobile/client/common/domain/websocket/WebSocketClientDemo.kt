@@ -5,7 +5,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.Json
+import network.bisq.mobile.client.common.domain.service.chat.public_chat.CommonPublicChatChannelDto
 import network.bisq.mobile.client.common.domain.service.chat.trade.BisqEasyOpenTradeMessageDto
+import network.bisq.mobile.client.common.domain.service.trades.AccountDataBannedResponse
 import network.bisq.mobile.client.common.domain.service.trades.BisqEasyOpenTradeChannelDto
 import network.bisq.mobile.client.common.domain.service.trades.TradeItemPresentationDto
 import network.bisq.mobile.client.common.domain.websocket.messages.WebSocketEvent
@@ -22,6 +24,7 @@ import network.bisq.mobile.client.payment_accounts.data.model.fiat.user_defined.
 import network.bisq.mobile.client.payment_accounts.data.model.fiat.zelle.ZelleAccountDto
 import network.bisq.mobile.client.payment_accounts.data.model.fiat.zelle.ZelleAccountPayloadDto
 import network.bisq.mobile.data.model.trade.ClosedTradeListItemDto
+import network.bisq.mobile.data.replicated.chat.ChatChannelDomainEnum
 import network.bisq.mobile.data.replicated.chat.ChatMessageTypeEnum
 import network.bisq.mobile.data.replicated.common.currency.MarketVO
 import network.bisq.mobile.data.replicated.common.currency.marketListDemoObj
@@ -62,7 +65,6 @@ import network.bisq.mobile.data.replicated.user.profile.UserProfileVO
 import network.bisq.mobile.data.replicated.user.profile.userProfileDemoObj
 import network.bisq.mobile.data.replicated.user.reputation.ReputationScoreVO
 import network.bisq.mobile.domain.core.pagination.PaginatedResponse
-import network.bisq.mobile.domain.service.capabilities.Feature
 import network.bisq.mobile.domain.utils.Logging
 import network.bisq.mobile.domain.utils.createUuid
 
@@ -94,8 +96,7 @@ class WebSocketClientDemo(
 
     override suspend fun connect(timeout: Long): Throwable? {
         log.d { "Demo mode detected - skipping actual WebSocket connection" }
-        // closed-trades keeps the demo's history tab visible (App Review).
-        _nodeInfo.value = ApiInfoDto(apiVersionSettingsVO.version, features = listOf(Feature.CLOSED_TRADES.key))
+        _nodeInfo.value = ApiInfoDto(apiVersionSettingsVO.version, features = emptyList())
         _webSocketClientStatus.value = ConnectionState.Connected
         return null
     }
@@ -177,9 +178,12 @@ class WebSocketClientDemo(
                     json.encodeToString(FakeSubscriptionData.paymentAccounts)
 
                 // Trades - closed trades paginated REST endpoint. Demo returns an empty page so the
-                // closed-trades tab renders without parse errors (the handshake advertises the feature).
+                // closed-trades tab renders without parse errors.
                 webSocketRequest.path.contains("trades/closed") ->
                     json.encodeToString(emptyClosedTradesPage)
+                // Demo trades carry no banned account data, so the buyer can confirm payment.
+                webSocketRequest.path.endsWith("account-data-banned") ->
+                    json.encodeToString(AccountDataBannedResponse(banned = false))
 
                 // Reputation - return null-safe defaults
                 webSocketRequest.path.contains("reputation/profile-age/") -> "0"
@@ -237,12 +241,28 @@ class WebSocketClientDemo(
             // consumer's collect() loop is satisfied.
             Topic.TRADE_PROPERTIES -> "[]"
             Topic.TRADE_CHAT_MESSAGES -> json.encodeToString(FakeSubscriptionData.chatMessages)
+            // Community: the two public channels without messages, and no private chats or contacts.
+            // Each screen waits for its first snapshot, so without one it would stay on its spinner.
+            Topic.PUBLIC_CHAT_CHANNELS -> json.encodeToString(FakeSubscriptionData.publicChatChannels)
+            Topic.PUBLIC_CHAT_MESSAGES,
+            Topic.PUBLIC_CHAT_REACTIONS,
+            Topic.PRIVATE_CHAT_CHANNELS,
+            Topic.PRIVATE_CHAT_MESSAGES,
+            Topic.PRIVATE_CHAT_REACTIONS,
+            Topic.CONTACTS,
+            -> "[]"
             else -> null // Default empty response
         }
 }
 
 // Example fake data
 object FakeSubscriptionData {
+    val publicChatChannels: List<CommonPublicChatChannelDto> =
+        listOf(
+            CommonPublicChatChannelDto("discussion.bisq", ChatChannelDomainEnum.DISCUSSION, "", "", unreadCount = 0),
+            CommonPublicChatChannelDto("support.support", ChatChannelDomainEnum.SUPPORT, "", "", unreadCount = 0),
+        )
+
     // Plausible BTC prices per quote currency. Values are minor-unit-scaled (×100 for
     // 2-decimal currencies). These don't have to be perfectly accurate — they're
     // displayed via the formatting code at runtime, but they should "look right" for

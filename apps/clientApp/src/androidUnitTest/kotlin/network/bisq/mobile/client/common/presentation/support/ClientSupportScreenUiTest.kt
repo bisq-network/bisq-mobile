@@ -58,11 +58,7 @@ class ClientSupportScreenUiTest : ClientInjectComposeUiTestBase() {
                         // This base shares no TestCoroutineScheduler, so there is nothing to hand
                         // the fixture; its own default test dispatcher is what keeps the service's
                         // stateIn scope off Dispatchers.Default.
-                        testCommunityHubService(
-                            enabled = enabledSegments,
-                            // The rollout flag is the axis under test; see SupportScreenUiTest.
-                            requiredFeatures = emptyMap(),
-                        ),
+                        testCommunityHubService(enabled = enabledSegments),
                     )
                 }
             },

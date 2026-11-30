@@ -50,9 +50,6 @@ import network.bisq.mobile.domain.analytics.AnalyticsEvent
 import network.bisq.mobile.domain.analytics.AnalyticsService
 import network.bisq.mobile.domain.repository.TradeCancelReasonRepository
 import network.bisq.mobile.domain.repository.TradeStallClockRepository
-import network.bisq.mobile.domain.service.capabilities.BackendCapabilities
-import network.bisq.mobile.domain.service.capabilities.BackendCapabilitiesService
-import network.bisq.mobile.domain.service.capabilities.Feature
 import network.bisq.mobile.domain.service.trades.ExpectedTradeProtocolRejection
 import network.bisq.mobile.domain.service.trades.TakeOfferRefusal
 import network.bisq.mobile.i18n.I18nSupport
@@ -83,9 +80,6 @@ class ClientTradesServiceFacadeTest : ClientKoinIntegrationTestBase() {
     private lateinit var stallClockRepository: TradeStallClockRepository
     private lateinit var cancelReasonRepository: TradeCancelReasonRepository
     private lateinit var facade: ClientTradesServiceFacade
-    private val capabilities = MutableStateFlow(BackendCapabilities(setOf(Feature.BANNED_ACCOUNT_DATA.key)))
-    private val backendCapabilitiesService: BackendCapabilitiesService =
-        mockk { every { this@mockk.capabilities } returns this@ClientTradesServiceFacadeTest.capabilities }
 
     override fun onSetup() {
         apiGateway = mockk(relaxed = true)
@@ -103,7 +97,6 @@ class ClientTradesServiceFacadeTest : ClientKoinIntegrationTestBase() {
                 analyticsService,
                 stallClockRepository,
                 cancelReasonRepository,
-                backendCapabilitiesService,
             )
     }
 
@@ -1160,16 +1153,6 @@ class ClientTradesServiceFacadeTest : ClientKoinIntegrationTestBase() {
 
                 coVerify(exactly = 0) { apiGateway.isAccountDataBanned(OTHER_TRADE_ID) }
             }
-        }
-
-    @Test
-    fun `account data is not banned and not checked when the node lacks the feature`() =
-        runTest {
-            capabilities.value = BackendCapabilities.UNAVAILABLE
-
-            assertFalse(facade.isAccountDataBanned(TRADE_ID, ACCOUNT_DATA))
-
-            coVerify(exactly = 0) { apiGateway.isAccountDataBanned(any()) }
         }
 
     @Test

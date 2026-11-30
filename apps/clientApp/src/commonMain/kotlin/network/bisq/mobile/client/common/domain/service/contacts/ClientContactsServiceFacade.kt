@@ -6,7 +6,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -20,24 +19,16 @@ import network.bisq.mobile.data.replicated.user.contact_list.ContactReasonEnum
 import network.bisq.mobile.data.replicated.user.profile.UserProfileVOExtension.id
 import network.bisq.mobile.data.service.contacts.ContactsNotPermittedException
 import network.bisq.mobile.data.service.contacts.ContactsServiceFacade
-import network.bisq.mobile.domain.service.capabilities.BackendCapabilitiesService
-import network.bisq.mobile.domain.service.capabilities.Feature
 import network.bisq.mobile.presentation.common.ui.base.GlobalUiManager
 
 /**
  * My Contacts over the trusted node's API.
  *
- * Gated on [Feature.CONTACTS] like the other capability-gated facades: a node that does not
- * advertise it has no contacts topic or endpoints, so [activate] subscribes to nothing —
- * subscribing anyway would not fail fast (such a node cannot parse the topic out of the request
- * and simply never answers, costing a full subscribe timeout). The CONTACTS API permission is
- * STANDARD, so every pairing covers it via grantAll — no per-device grant gate exists or is
- * needed. The same capability drives the Contacts segment's visibility via `CommunityHubService`,
- * so a user who can see the UI has a facade that is live.
+ * The CONTACTS API permission is STANDARD, so every pairing covers it via grantAll — no per-device
+ * grant gate exists or is needed.
  */
 class ClientContactsServiceFacade(
     private val apiGateway: ContactsApiGateway,
-    private val backendCapabilitiesService: BackendCapabilitiesService,
     private val json: Json,
     private val globalUiManager: GlobalUiManager,
     // Injectable so tests can drive the subscription collector on their virtual-time dispatcher.
@@ -59,17 +50,7 @@ class ClientContactsServiceFacade(
     override suspend fun activate() {
         super.activate()
 
-        serviceScope.launch(defaultDispatcher) {
-            // Awaited rather than read as a snapshot: this facade is activated before
-            // ConfigServiceFacade publishes the node's capabilities, so a snapshot would
-            // always say "unsupported". On a node that never advertises the feature this simply
-            // never resumes, which is the intended "subscribe to nothing": serviceScope is
-            // cancelled on deactivate.
-            backendCapabilitiesService.capabilities.first { it.isSupported(Feature.CONTACTS) }
-            log.i { "Contacts are supported by the paired node; subscribing" }
-
-            subscribeContacts()
-        }
+        serviceScope.launch(defaultDispatcher) { subscribeContacts() }
     }
 
     override suspend fun clearState() {

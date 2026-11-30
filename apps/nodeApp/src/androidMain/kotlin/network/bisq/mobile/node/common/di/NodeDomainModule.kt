@@ -240,7 +240,7 @@ val androidNodeDomainModule =
         single { NodeConnectivityService(get()) } bind ConnectivityService::class
 
         single<BackendCapabilitiesService> { DefaultBackendCapabilitiesService(get()) }
-        single { CommunityHubService(get()) }
+        single { CommunityHubService() }
         single { OffersBelowReputationService(get(), get(), get(), get(), get()) }
 
         single<UrlLauncher> { AndroidUrlLauncher(androidContext()) }

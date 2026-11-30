@@ -21,9 +21,6 @@ import network.bisq.mobile.data.replicated.user.contact_list.ContactReasonEnum
 import network.bisq.mobile.data.replicated.user.profile.UserProfileVOExtension.id
 import network.bisq.mobile.data.replicated.user.profile.createMockUserProfile
 import network.bisq.mobile.data.service.contacts.ContactsNotPermittedException
-import network.bisq.mobile.domain.service.capabilities.BackendCapabilities
-import network.bisq.mobile.domain.service.capabilities.BackendCapabilitiesService
-import network.bisq.mobile.domain.service.capabilities.Feature
 import network.bisq.mobile.presentation.common.ui.base.GlobalUiManager
 import org.junit.Test
 import kotlin.test.assertEquals
@@ -36,9 +33,6 @@ import kotlin.test.assertTrue
 class ClientContactsServiceFacadeTest : ClientKoinIntegrationTestBase() {
     private val apiGateway: ContactsApiGateway = mockk(relaxed = true)
     private val globalUiManager: GlobalUiManager = mockk(relaxed = true)
-    private val capabilities = MutableStateFlow(BackendCapabilities(setOf(Feature.CONTACTS.key)))
-    private val backendCapabilitiesService: BackendCapabilitiesService =
-        mockk { every { this@mockk.capabilities } returns this@ClientContactsServiceFacadeTest.capabilities }
     private val json = clientJson
 
     private val contactsObserver = WebSocketEventObserver()
@@ -53,44 +47,11 @@ class ClientContactsServiceFacadeTest : ClientKoinIntegrationTestBase() {
         facade =
             ClientContactsServiceFacade(
                 apiGateway,
-                backendCapabilitiesService,
                 json,
                 globalUiManager,
                 testDispatcher,
             )
     }
-
-    @Test
-    fun `subscribes to nothing when the node does not advertise the feature`() =
-        runTest {
-            capabilities.value = BackendCapabilities(setOf(Feature.CLOSED_TRADES.key))
-
-            facade.activate()
-            advanceUntilIdle()
-
-            coVerify(exactly = 0) { apiGateway.subscribeContacts() }
-            assertTrue(facade.contacts.value.isEmpty())
-        }
-
-    /**
-     * The ordering this facade actually runs in: activated before `ConfigServiceFacade` fetches
-     * the capability manifest, so the gate opens only later — a snapshot read at activation
-     * would leave the feature dead for the whole session.
-     */
-    @Test
-    fun `subscribes once the node advertises the feature, even though it was unsupported at activate`() =
-        runTest {
-            capabilities.value = BackendCapabilities(emptySet())
-
-            facade.activate()
-            advanceUntilIdle()
-            coVerify(exactly = 0) { apiGateway.subscribeContacts() }
-
-            capabilities.value = BackendCapabilities(setOf(Feature.CONTACTS.key))
-            advanceUntilIdle()
-
-            coVerify(exactly = 1) { apiGateway.subscribeContacts() }
-        }
 
     @Test
     fun `an added contact lands in the list and a re-sent entry updates it in place`() =

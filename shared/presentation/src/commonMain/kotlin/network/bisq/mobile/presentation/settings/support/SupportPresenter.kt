@@ -29,9 +29,7 @@ class SupportPresenter(
     // composition, and a flag that only fills in onViewAttached pops the entry in a frame late on
     // every return from the Support channel.
     //
-    // The Support channel is offered when DISCUSSIONS is live — a proxy for public chat being
-    // served through [CommunityHubService.REQUIRED_FEATURES]. Exact predicate:
-    // `PublicChatServiceFacade.isSupported`.
+    // The Support channel is offered when DISCUSSIONS is live, the segment public chat belongs to.
     private val _uiState =
         MutableStateFlow(
             SupportUiState(isSupportChannelAvailable = CommunitySegment.DISCUSSIONS in communityHubService.liveSegments.value),

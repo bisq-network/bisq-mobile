@@ -54,8 +54,7 @@
  * extension in "2. Data and prerequisite." [ReputationBreakdownUiState.isSourceBreakdownSupported]
  * and [ReputationRankingUiState.isSourceBreakdownSupported] stand in for
  * `backendCapabilitiesService.capabilities.value.isSupported(Feature.REPUTATION_SOURCE_BREAKDOWN)`,
- * mirroring `MyTradesPresenter.showHistoryTab`'s `.map { it.isSupported(Feature.X) }` pattern and
- * `PublicChatUiState.isSupported`'s plain boolean field.
+ * collected with `.map { it.isSupported(Feature.X) }` into a plain boolean `UiState` field.
  *
  * Rank, total, and stars render unconditionally — they use the existing API, not the new one.
  * Only the per-source rows in [ReputationBreakdown] and the source filter entry in the ranking

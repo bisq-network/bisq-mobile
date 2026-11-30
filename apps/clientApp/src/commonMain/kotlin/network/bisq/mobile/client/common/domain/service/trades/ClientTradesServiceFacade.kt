@@ -37,8 +37,6 @@ import network.bisq.mobile.domain.model.trade.TradeRoleFilter
 import network.bisq.mobile.domain.model.trade.TradeSort
 import network.bisq.mobile.domain.repository.TradeCancelReasonRepository
 import network.bisq.mobile.domain.repository.TradeStallClockRepository
-import network.bisq.mobile.domain.service.capabilities.BackendCapabilitiesService
-import network.bisq.mobile.domain.service.capabilities.Feature
 import network.bisq.mobile.domain.service.trades.ExpectedTradeProtocolRejection
 import network.bisq.mobile.domain.service.trades.TakeOfferRefusal
 import network.bisq.mobile.domain.utils.getLogger
@@ -73,7 +71,6 @@ class ClientTradesServiceFacade(
     analyticsService: AnalyticsService,
     tradeStallClockRepository: TradeStallClockRepository,
     tradeCancelReasonRepository: TradeCancelReasonRepository,
-    private val backendCapabilitiesService: BackendCapabilitiesService,
 ) : BaseTradesServiceFacade(analyticsService, tradeStallClockRepository, tradeCancelReasonRepository) {
     companion object {
         private const val MAX_CACHED_TRADE_PROPERTIES = 500
@@ -261,7 +258,6 @@ class ClientTradesServiceFacade(
         tradeId: String,
         accountData: String,
     ): Boolean {
-        if (!backendCapabilitiesService.capabilities.value.isSupported(Feature.BANNED_ACCOUNT_DATA)) return false
         findOpenTrade(tradeId) ?: throw TradeNotFoundException(tradeId)
         // The node checks the account data it stores for the trade, so accountData is not sent.
         return apiGateway

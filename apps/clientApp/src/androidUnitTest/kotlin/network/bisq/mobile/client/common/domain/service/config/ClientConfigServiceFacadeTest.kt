@@ -16,7 +16,6 @@ import network.bisq.mobile.client.common.domain.websocket.WebSocketClientService
 import network.bisq.mobile.client.common.domain.websocket.api_proxy.WebSocketRestApiException
 import network.bisq.mobile.client.common.test_utils.ClientKoinIntegrationTestBase
 import network.bisq.mobile.data.replicated.config.TradeAmountLimitsVO
-import network.bisq.mobile.domain.service.capabilities.Feature
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -34,9 +33,9 @@ class ClientConfigServiceFacadeTest : ClientKoinIntegrationTestBase() {
     private val hostHash = hashTrustedNodeHost(host)
     private val version = "2.1.12"
     private val fetched = TradeAmountLimitsVO.DEFAULT.copy(tolerance = 0.1, requiredReputationScorePerUsd = 150.0)
-    private val advertised = setOf(Feature.CLOSED_TRADES.key, Feature.NETWORK_INFO.key)
+    private val advertised = setOf("feature-a", "feature-b")
 
-    // Handshake of a node without /info unless a test says otherwise: version only, no features.
+    // Handshake without features unless a test says otherwise.
     private val nodeInfo = MutableStateFlow<ApiInfoDto?>(ApiInfoDto(version))
 
     private val settingsFlow =
@@ -47,7 +46,6 @@ class ClientConfigServiceFacadeTest : ClientKoinIntegrationTestBase() {
         coEvery { sensitiveSettingsRepository.fetch() } coAnswers { settingsFlow.value }
         every { webSocketClientService.nodeInfo } returns nodeInfo
         coEvery { configApiGateway.getTradeAmountLimits() } returns Result.success(fetched)
-        coEvery { configApiGateway.getCapabilities() } returns Result.success(ApiCapabilitiesDto(version, emptyList()))
         facade = ClientConfigServiceFacade(configApiGateway, webSocketClientService, sensitiveSettingsRepository, cacheRepository)
     }
 
@@ -147,61 +145,14 @@ class ClientConfigServiceFacadeTest : ClientKoinIntegrationTestBase() {
             coVerify(exactly = 1) { configApiGateway.getTradeAmountLimits() }
         }
 
+    /** Only a node older than `/info` sends no features, and the handshake rejects it as incompatible. */
     @Test
-    fun `cold start fetches the capabilities manifest and exposes and caches the features`() =
+    fun `a handshake without features exposes none`() =
         runTest {
-            coEvery { configApiGateway.getCapabilities() } returns
-                Result.success(ApiCapabilitiesDto(version, listOf("closed-trades", "network-info")))
-
             facade.activate()
             advanceUntilIdle()
 
-            assertEquals(setOf("closed-trades", "network-info"), facade.supportedFeatures.value)
-            assertEquals(setOf("closed-trades", "network-info"), cacheRepository.get()?.supportedFeatures)
-        }
-
-    @Test
-    fun `capabilities endpoint 404 falls back to the legacy baseline and caches it`() =
-        runTest {
-            coEvery { configApiGateway.getCapabilities() } returns
-                Result.failure(WebSocketRestApiException(HttpStatusCode.NotFound, "no manifest"))
-
-            facade.activate()
-            advanceUntilIdle()
-
-            // Node predates the manifest but may still run pre-manifest features (closed-trades): assume
-            // the legacy baseline so they aren't hidden, and cache it so we don't re-hit.
-            assertEquals(Feature.LEGACY_BASELINE_KEYS, facade.supportedFeatures.value)
-            assertEquals(Feature.LEGACY_BASELINE_KEYS, cacheRepository.get()?.supportedFeatures)
-        }
-
-    @Test
-    fun `non-404 capabilities error keeps the legacy baseline visible`() =
-        runTest {
-            // Reproduces a node without the endpoint that returns a non-404 error (e.g. a proxy 500):
-            // classified transient, so we keep the current value — which is the legacy baseline — and
-            // the pre-manifest feature stays visible instead of vanishing.
-            coEvery { configApiGateway.getCapabilities() } returns
-                Result.failure(WebSocketRestApiException(HttpStatusCode.InternalServerError, ""))
-
-            facade.activate()
-            advanceUntilIdle()
-
-            assertEquals(Feature.LEGACY_BASELINE_KEYS, facade.supportedFeatures.value)
-        }
-
-    @Test
-    fun `transient capabilities failure keeps cached features and does not persist`() =
-        runTest {
-            cacheRepository.set(ConfigCacheEntry(hostHash, "2.1.11", fetched, setOf("closed-trades")))
-            coEvery { configApiGateway.getCapabilities() } returns Result.failure(RuntimeException("timeout"))
-
-            facade.activate()
-            advanceUntilIdle()
-
-            // Keep the last good feature set; leave the cache untouched so the next bootstrap retries.
-            assertEquals(setOf("closed-trades"), facade.supportedFeatures.value)
-            assertEquals(ConfigCacheEntry(hostHash, "2.1.11", fetched, setOf("closed-trades")), cacheRepository.get())
+            assertEquals(emptySet(), facade.supportedFeatures.value)
         }
 
     @Test
@@ -265,6 +216,35 @@ class ClientConfigServiceFacadeTest : ClientKoinIntegrationTestBase() {
         }
 
     @Test
+    fun `re-pairing drops the previous handshake's features until the new handshake lands`() =
+        runTest {
+            nodeInfo.value = ApiInfoDto(version, features = advertised.toList())
+            facade.activate()
+            advanceUntilIdle()
+            assertEquals(advertised, facade.supportedFeatures.value)
+
+            nodeInfo.value = null
+            settingsFlow.value = settingsFlow.value.copy(clientId = "fresh-pairing")
+            advanceUntilIdle()
+
+            assertEquals(emptySet(), facade.supportedFeatures.value)
+        }
+
+    /** Capabilities fail closed: a cache from an earlier session never stands in for this node's handshake. */
+    @Test
+    fun `pending handshake does not expose cached features`() =
+        runTest {
+            cacheRepository.set(ConfigCacheEntry(hostHash, version, fetched, advertised))
+            nodeInfo.value = null
+
+            facade.activate()
+            advanceUntilIdle()
+
+            assertEquals(fetched, facade.tradeAmountLimits.value)
+            assertEquals(emptySet(), facade.supportedFeatures.value)
+        }
+
+    @Test
     fun `pending handshake with no cache stays on the bundled default`() =
         runTest {
             nodeInfo.value = null
@@ -293,7 +273,7 @@ class ClientConfigServiceFacadeTest : ClientKoinIntegrationTestBase() {
         }
 
     @Test
-    fun `handshake features are exposed and cached without fetching the manifest`() =
+    fun `handshake features are exposed and cached`() =
         runTest {
             nodeInfo.value = ApiInfoDto(version, features = advertised.toList())
 
@@ -302,7 +282,6 @@ class ClientConfigServiceFacadeTest : ClientKoinIntegrationTestBase() {
 
             assertEquals(advertised, facade.supportedFeatures.value)
             assertEquals(advertised, cacheRepository.get()?.supportedFeatures)
-            coVerify(exactly = 0) { configApiGateway.getCapabilities() }
         }
 
     /** The disk cache is keyed by node, so it stays; only the values exposed for the previous node go. */
@@ -316,12 +295,12 @@ class ClientConfigServiceFacadeTest : ClientKoinIntegrationTestBase() {
             facade.deactivate()
 
             assertEquals(TradeAmountLimitsVO.DEFAULT, facade.tradeAmountLimits.value)
-            assertEquals(Feature.LEGACY_BASELINE_KEYS, facade.supportedFeatures.value)
+            assertEquals(emptySet(), facade.supportedFeatures.value)
             assertEquals(ConfigCacheEntry(hostHash, version, fetched, advertised), cacheRepository.get())
         }
 
     @Test
-    fun `an empty handshake feature list means no features and does not fall back to the manifest`() =
+    fun `an empty handshake feature list means no features`() =
         runTest {
             nodeInfo.value = ApiInfoDto(version, features = emptyList())
 
@@ -330,7 +309,6 @@ class ClientConfigServiceFacadeTest : ClientKoinIntegrationTestBase() {
 
             assertEquals(emptySet(), facade.supportedFeatures.value)
             assertEquals(emptySet(), cacheRepository.get()?.supportedFeatures)
-            coVerify(exactly = 0) { configApiGateway.getCapabilities() }
         }
 
     @Test
@@ -344,7 +322,6 @@ class ClientConfigServiceFacadeTest : ClientKoinIntegrationTestBase() {
 
             assertEquals(advertised, facade.supportedFeatures.value)
             coVerify(exactly = 0) { configApiGateway.getTradeAmountLimits() }
-            coVerify(exactly = 0) { configApiGateway.getCapabilities() }
         }
 
     @Test
@@ -353,7 +330,7 @@ class ClientConfigServiceFacadeTest : ClientKoinIntegrationTestBase() {
             // Same version key but a different feature set: the node changed in place, so the cached
             // limits cannot be trusted either.
             val stale = TradeAmountLimitsVO.DEFAULT.copy(tolerance = 0.5)
-            cacheRepository.set(ConfigCacheEntry(hostHash, version, stale, setOf(Feature.CLOSED_TRADES.key)))
+            cacheRepository.set(ConfigCacheEntry(hostHash, version, stale, setOf("feature-a")))
             nodeInfo.value = ApiInfoDto(version, features = advertised.toList())
 
             facade.activate()
@@ -362,12 +339,11 @@ class ClientConfigServiceFacadeTest : ClientKoinIntegrationTestBase() {
             assertEquals(advertised, facade.supportedFeatures.value)
             assertEquals(fetched, facade.tradeAmountLimits.value)
             coVerify(exactly = 1) { configApiGateway.getTradeAmountLimits() }
-            coVerify(exactly = 0) { configApiGateway.getCapabilities() }
             assertEquals(ConfigCacheEntry(hostHash, version, fetched, advertised), cacheRepository.get())
         }
 
     @Test
-    fun `re-pairing refetches limits and persists the handshake features without the manifest`() =
+    fun `re-pairing refetches limits and persists the handshake features`() =
         runTest {
             cacheRepository.set(ConfigCacheEntry(hostHash, version, fetched, advertised))
             nodeInfo.value = ApiInfoDto(version, features = advertised.toList())
@@ -379,29 +355,7 @@ class ClientConfigServiceFacadeTest : ClientKoinIntegrationTestBase() {
             advanceUntilIdle()
 
             coVerify(exactly = 1) { configApiGateway.getTradeAmountLimits() }
-            coVerify(exactly = 0) { configApiGateway.getCapabilities() }
             assertEquals(ConfigCacheEntry(hostHash, version, fetched, advertised), cacheRepository.get())
-        }
-
-    @Test
-    fun `re-pairing refetches the manifest even when host and version match the cache`() =
-        runTest {
-            // Cached manifest from before the node was updated in place: same host, same api
-            // version, but no private-chat yet.
-            cacheRepository.set(ConfigCacheEntry(hostHash, version, fetched, setOf(Feature.CLOSED_TRADES.key)))
-            val updated = setOf(Feature.CLOSED_TRADES.key, Feature.NETWORK_INFO.key)
-            coEvery { configApiGateway.getCapabilities() } returns Result.success(ApiCapabilitiesDto(version, updated.toList()))
-
-            facade.activate()
-            advanceUntilIdle()
-            coVerify(exactly = 0) { configApiGateway.getCapabilities() }
-
-            settingsFlow.value = settingsFlow.value.copy(clientId = "fresh-pairing")
-            advanceUntilIdle()
-
-            assertEquals(updated, facade.supportedFeatures.value)
-            coVerify(exactly = 1) { configApiGateway.getCapabilities() }
-            assertEquals(ConfigCacheEntry(hostHash, version, fetched, updated), cacheRepository.get())
         }
 
     @Test
@@ -420,15 +374,16 @@ class ClientConfigServiceFacadeTest : ClientKoinIntegrationTestBase() {
     @Test
     fun `settings changes without a new client id do not drop the cache`() =
         runTest {
-            cacheRepository.set(ConfigCacheEntry(hostHash, version, fetched, setOf(Feature.CLOSED_TRADES.key)))
+            cacheRepository.set(ConfigCacheEntry(hostHash, version, fetched, advertised))
+            nodeInfo.value = ApiInfoDto(version, features = advertised.toList())
 
             facade.activate()
             advanceUntilIdle()
             settingsFlow.value = settingsFlow.value.copy(clientName = "renamed")
             advanceUntilIdle()
 
-            coVerify(exactly = 0) { configApiGateway.getCapabilities() }
-            assertEquals(setOf(Feature.CLOSED_TRADES.key), facade.supportedFeatures.value)
+            coVerify(exactly = 0) { configApiGateway.getTradeAmountLimits() }
+            assertEquals(advertised, facade.supportedFeatures.value)
         }
 }
 

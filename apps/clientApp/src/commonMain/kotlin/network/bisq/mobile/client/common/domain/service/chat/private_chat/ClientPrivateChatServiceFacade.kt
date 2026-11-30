@@ -3,12 +3,9 @@ package network.bisq.mobile.client.common.domain.service.chat.private_chat
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -24,22 +21,16 @@ import network.bisq.mobile.data.replicated.chat.two_party.TwoPartyPrivateChatCha
 import network.bisq.mobile.data.replicated.chat.two_party.TwoPartyPrivateChatMessageReaction
 import network.bisq.mobile.data.replicated.user.profile.UserProfileVOExtension.id
 import network.bisq.mobile.data.service.ServiceFacade
+import network.bisq.mobile.data.service.bootstrap.ApplicationBootstrapFacade
 import network.bisq.mobile.data.service.chat.private_chat.PrivateChatNotPermittedException
 import network.bisq.mobile.data.service.chat.private_chat.PrivateChatSendRefusedException
 import network.bisq.mobile.data.service.chat.private_chat.PrivateChatSendRejection
 import network.bisq.mobile.data.service.chat.private_chat.PrivateChatServiceFacade
-import network.bisq.mobile.domain.service.capabilities.BackendCapabilitiesService
-import network.bisq.mobile.domain.service.capabilities.Feature
 import network.bisq.mobile.presentation.common.ui.base.GlobalUiManager
 import kotlin.coroutines.EmptyCoroutineContext
 
 /**
  * Private chat (DM) over the trusted node's API.
- *
- * Gated on [Feature.PRIVATE_CHAT]: a node that does not advertise it has no private-chat topics or
- * endpoints, so [isSupported] is false, callers hide the entry point, and [activate] subscribes to
- * nothing. Subscribing anyway would not fail fast — such a node cannot parse the topic out of the
- * subscription request and simply never answers, costing a full subscribe timeout per topic.
  *
  * Three topics feed this, mirroring trade chat: channels, messages, and reactions. Channels arrive
  * again whenever their unread count changes, so a channel model is updated in place rather than
@@ -47,19 +38,12 @@ import kotlin.coroutines.EmptyCoroutineContext
  */
 class ClientPrivateChatServiceFacade(
     private val apiGateway: PrivateChatApiGateway,
-    private val backendCapabilitiesService: BackendCapabilitiesService,
     private val json: Json,
     private val globalUiManager: GlobalUiManager,
     // Injectable so tests can drive the subscription collectors on their virtual-time dispatcher.
     private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : ServiceFacade(),
     PrivateChatServiceFacade {
-    override val isSupported: Flow<Boolean>
-        get() =
-            backendCapabilitiesService.capabilities
-                .map { it.isSupported(Feature.PRIVATE_CHAT) }
-                .distinctUntilChanged()
-
     private val _channels = MutableStateFlow<List<TwoPartyPrivateChatChannel>>(emptyList())
     override val channels: StateFlow<List<TwoPartyPrivateChatChannel>> = _channels.asStateFlow()
 
@@ -74,16 +58,6 @@ class ClientPrivateChatServiceFacade(
         super<ServiceFacade>.activate()
 
         serviceScope.launch(defaultDispatcher) {
-            // Awaited rather than read as a snapshot: this facade is activated before
-            // ConfigServiceFacade, which is what publishes the node's capabilities, so at this
-            // point the capability set is still the legacy baseline and a snapshot would always say
-            // "unsupported" — silently leaving the feature dead for the whole session.
-            //
-            // On a node that never advertises it this simply never resumes, which is the intended
-            // "subscribe to nothing": serviceScope is cancelled on deactivate.
-            backendCapabilitiesService.capabilities.first { it.isSupported(Feature.PRIVATE_CHAT) }
-            log.i { "Private chat is supported by the paired node; subscribing" }
-
             launch { subscribeChannels() }
             launch { subscribeMessages() }
             launch { subscribeReactions() }
@@ -100,8 +74,7 @@ class ClientPrivateChatServiceFacade(
     }
 
     override suspend fun findOrCreateChannel(peerProfileId: String): Result<String> {
-        // Unreachable in practice — demo mode never advertises the feature, so the entry point is
-        // hidden. Guarded anyway, because there is no channel id to invent if it ever were reached.
+        // Demo mode has no node to create a channel on, and no channel id to invent.
         if (globalUiManager.notifyIfDemoModeRestricted()) {
             return Result.failure(UnsupportedOperationException("Private chats are not available in demo mode"))
         }
@@ -161,7 +134,8 @@ class ClientPrivateChatServiceFacade(
     }
 
     override suspend fun consumeNotifications(channelId: String) {
-        if (globalUiManager.notifyIfDemoModeRestricted()) return
+        // Silent in demo: opening a thread consumes on its own, so it is no user action to refuse.
+        if (ApplicationBootstrapFacade.isDemo) return
         apiGateway
             .consumeNotifications(channelId)
             // The id is left out on purpose: a two-party channel id is derived from the two profile
@@ -176,7 +150,7 @@ class ClientPrivateChatServiceFacade(
      * [PrivateChatSendRefusedException], so neither reaches the UI as a connection problem.
      *
      * Applied to every REST call, not just channel creation: the DMs keep arriving over the topics for
-     * a pairing without the permission (see [PrivateChatServiceFacade.isSupported]), so a conversation
+     * a pairing without the permission (see [PrivateChatServiceFacade]), so a conversation
      * opened from a notification skips [findOrCreateChannel] and its first send is the first 403.
      *
      * Every other status is reduced to its code, without the original as cause: the node's 404/400

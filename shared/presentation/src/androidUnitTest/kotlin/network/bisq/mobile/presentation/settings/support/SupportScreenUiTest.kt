@@ -54,15 +54,7 @@ class SupportScreenUiTest : PresentationKoinComposeTestBase() {
                         mainPresenter,
                         mockk<VersionProvider>(relaxed = true),
                         mockk<DeviceInfoProvider>(relaxed = true),
-                        testCommunityHubService(
-                            enabled = enabledSegments,
-                            // What is under test is the rollout flag, not the capability gate, and
-                            // the fixture's default requirements come from production — so the day
-                            // DISCUSSIONS declares one, this would withhold the entry for a reason
-                            // it is not about.
-                            requiredFeatures = emptyMap(),
-                            dispatcher = UnconfinedTestDispatcher(testDispatcher.scheduler),
-                        ),
+                        testCommunityHubService(enabled = enabledSegments),
                     )
                 }
             },

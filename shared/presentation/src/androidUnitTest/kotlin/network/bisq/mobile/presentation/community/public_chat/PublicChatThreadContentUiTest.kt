@@ -100,15 +100,6 @@ class PublicChatThreadContentUiTest : BisqComposeUiTestBase() {
         composeTestRule.onNodeWithText("mobile.community.chat.empty".i18n()).assertIsDisplayed()
     }
 
-    /** A node without the public-chat capability is a terminal state, not a slow load. */
-    @Test
-    fun `an unsupported backend renders the unavailable state instead of the composer`() {
-        setTestContent { Content(PublicChatUiState(isLoading = false, isSupported = false)) }
-
-        composeTestRule.onNodeWithText("mobile.community.chat.notAvailable".i18n()).assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("Send icon").assertDoesNotExist()
-    }
-
     /**
      * A delete is irreversible on the network, so it asks first — and the three dialogs are driven by
      * a target id in the state rather than by local composable state, so each one's wiring is worth

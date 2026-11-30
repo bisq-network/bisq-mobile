@@ -22,8 +22,6 @@ import network.bisq.mobile.data.replicated.user.profile.UserProfileVO
 import network.bisq.mobile.data.replicated.user.profile.createMockUserProfile
 import network.bisq.mobile.data.service.chat.private_chat.PrivateChatServiceFacade
 import network.bisq.mobile.data.service.chat.public_chat.PublicChatServiceFacade
-import network.bisq.mobile.domain.service.capabilities.BackendCapabilities
-import network.bisq.mobile.domain.service.capabilities.BackendCapabilitiesService
 import network.bisq.mobile.test.mocks.SettingsRepositoryMock
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -413,13 +411,7 @@ class CommunityUnreadCountAggregatorTest {
         return hub
     }
 
-    private fun TestScope.hubService(liveSegments: Set<CommunitySegment> = setOf(CommunitySegment.DISCUSSIONS)) =
-        CommunityHubService(
-            backendCapabilitiesService = NoCapabilities,
-            enabledSegments = liveSegments,
-            requiredFeatures = emptyMap(),
-            dispatcher = UnconfinedTestDispatcher(testScheduler),
-        )
+    private fun TestScope.hubService(liveSegments: Set<CommunitySegment> = setOf(CommunitySegment.DISCUSSIONS)) = CommunityHubService(MutableStateFlow(liveSegments))
 
     private fun TestScope.aggregator(
         hub: CommunityHubService,
@@ -436,16 +428,10 @@ class CommunityUnreadCountAggregatorTest {
         dispatcher = UnconfinedTestDispatcher(testScheduler),
     )
 
-    private object NoCapabilities : BackendCapabilitiesService {
-        override val capabilities: StateFlow<BackendCapabilities> = MutableStateFlow(BackendCapabilities.UNAVAILABLE)
-    }
-
     /** Only [channels] is read; the mutations exist because the interface has them. */
     private class FakePublicChatServiceFacade(
         channels: List<CommonPublicChatChannel>,
     ) : PublicChatServiceFacade {
-        override val isSupported: Flow<Boolean> = flowOf(true)
-
         /** Mutable so a test can read `subscriptionCount`, which is how a stacked collector shows up. */
         override val channels: MutableStateFlow<List<CommonPublicChatChannel>> = MutableStateFlow(channels)
 
@@ -485,8 +471,6 @@ class CommunityUnreadCountAggregatorTest {
     private class FakePrivateChatServiceFacade(
         channels: List<TwoPartyPrivateChatChannel>,
     ) : PrivateChatServiceFacade {
-        override val isSupported: Flow<Boolean> = flowOf(true)
-
         override val channels: MutableStateFlow<List<TwoPartyPrivateChatChannel>> = MutableStateFlow(channels)
 
         override suspend fun findOrCreateChannel(peerProfileId: String) = Result.success("discussion.a-b")

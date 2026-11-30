@@ -359,7 +359,7 @@ val clientDomainModule =
         single { ClientConnectivityService(get()) } bind ConnectivityService::class
 
         single<BackendCapabilitiesService> { DefaultBackendCapabilitiesService(get()) }
-        single { CommunityHubService(get()) }
+        single { CommunityHubService() }
         single { OffersBelowReputationService(get(), get(), get(), get(), get()) }
 
         single { NetworkApiGateway(get()) }
@@ -419,7 +419,6 @@ val clientDomainModule =
                 get(), // analyticsService
                 get(), // tradeStallClockRepository
                 get(), // tradeCancelReasonRepository
-                get(), // backendCapabilitiesService
             )
         }
 
@@ -439,7 +438,6 @@ val clientDomainModule =
         single { PrivateChatApiGateway(get(), get()) }
         single<PrivateChatServiceFacade> {
             ClientPrivateChatServiceFacade(
-                get(),
                 get(),
                 get(),
                 get(),
@@ -509,14 +507,12 @@ val clientDomainModule =
                 get(),
                 get(),
                 get(),
-                get(),
             )
         }
 
         single { PublicChatApiGateway(get(), get()) }
         single<PublicChatServiceFacade> {
             ClientPublicChatServiceFacade(
-                get(),
                 get(),
                 get(),
                 get(),

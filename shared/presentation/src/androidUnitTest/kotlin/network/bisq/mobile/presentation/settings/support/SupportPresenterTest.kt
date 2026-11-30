@@ -7,8 +7,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
-import network.bisq.mobile.domain.service.capabilities.BackendCapabilities
-import network.bisq.mobile.domain.service.capabilities.Feature
 import network.bisq.mobile.domain.service.community.CommunitySegment
 import network.bisq.mobile.domain.utils.DeviceInfoProvider
 import network.bisq.mobile.domain.utils.VersionProvider
@@ -28,7 +26,6 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalCoroutinesApi::class)
 class SupportPresenterTest : PresentationKoinTestBase() {
     private lateinit var mainPresenter: MainPresenter
-    private val capabilities = MutableStateFlow(BackendCapabilities.UNAVAILABLE)
 
     override fun onKoinReady() {
         // onViewAttached resolves the GitHub issue body, and PresentationKoinTestBase does not set
@@ -39,15 +36,9 @@ class SupportPresenterTest : PresentationKoinTestBase() {
 
     private fun TestScope.createPresenter(
         enabled: Set<CommunitySegment>,
-        requiredFeatures: Map<CommunitySegment, Feature> = emptyMap(),
+        liveSegments: MutableStateFlow<Set<CommunitySegment>> = MutableStateFlow(enabled),
     ): SupportPresenter {
-        val hubService =
-            testCommunityHubService(
-                enabled = enabled,
-                requiredFeatures = requiredFeatures,
-                capabilities = capabilities,
-                dispatcher = UnconfinedTestDispatcher(testScheduler),
-            )
+        val hubService = testCommunityHubService(liveSegments = liveSegments)
         return SupportPresenter(
             mainPresenter,
             mockk<VersionProvider>(relaxed = true),
@@ -58,9 +49,9 @@ class SupportPresenterTest : PresentationKoinTestBase() {
 
     private fun TestScope.createAttachedPresenter(
         enabled: Set<CommunitySegment>,
-        requiredFeatures: Map<CommunitySegment, Feature> = emptyMap(),
+        liveSegments: MutableStateFlow<Set<CommunitySegment>> = MutableStateFlow(enabled),
     ): SupportPresenter =
-        createPresenter(enabled, requiredFeatures).also {
+        createPresenter(enabled, liveSegments).also {
             it.onViewAttached()
             advanceUntilIdle()
         }
@@ -109,17 +100,11 @@ class SupportPresenterTest : PresentationKoinTestBase() {
     @Test
     fun `the support channel is withdrawn when discussions stops being live`() =
         runTest {
-            capabilities.value = BackendCapabilities(setOf(Feature.PRIVATE_CHAT.key))
-            val presenter =
-                createAttachedPresenter(
-                    enabled = setOf(CommunitySegment.DISCUSSIONS),
-                    // Any feature does here: what is under test is that the flag tracks liveSegments, and
-                    // a backend requirement is the only thing that moves that set after construction.
-                    requiredFeatures = mapOf(CommunitySegment.DISCUSSIONS to Feature.PRIVATE_CHAT),
-                )
+            val liveSegments = MutableStateFlow(setOf(CommunitySegment.DISCUSSIONS))
+            val presenter = createAttachedPresenter(enabled = liveSegments.value, liveSegments = liveSegments)
             assertTrue(presenter.uiState.value.isSupportChannelAvailable)
 
-            capabilities.value = BackendCapabilities.UNAVAILABLE
+            liveSegments.value = emptySet()
             advanceUntilIdle()
 
             assertFalse(presenter.uiState.value.isSupportChannelAvailable)

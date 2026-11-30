@@ -92,11 +92,7 @@ class OpenTradeScreenTradeSwitchUiTest : PresentationKoinComposeTestBase() {
                         mockk<TradeReadStateRepository>(relaxed = true),
                         tradesServiceFacade,
                         userProfileServiceFacade,
-                        testCommunityHubService(
-                            enabled = setOf(CommunitySegment.DISCUSSIONS),
-                            requiredFeatures = emptyMap(),
-                            dispatcher = UnconfinedTestDispatcher(testDispatcher.scheduler),
-                        ),
+                        testCommunityHubService(enabled = setOf(CommunitySegment.DISCUSSIONS)),
                         TradeFlowPresenter(mainPresenter, tradesServiceFacade, tradeStatesProvider()),
                     ).also { openTradePresenter = it }
                 }

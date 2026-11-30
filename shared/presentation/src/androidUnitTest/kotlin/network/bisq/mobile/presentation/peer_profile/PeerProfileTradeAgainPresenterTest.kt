@@ -103,7 +103,7 @@ class PeerProfileTradeAgainPresenterTest : PresentationKoinTestBase() {
                         coEvery { getReputation(any()) } returns
                             Result.success(ReputationScoreVO(totalScore = 10_000L, fiveSystemScore = 4.0, ranking = 3))
                     },
-                privateChatServiceFacade = mockk(relaxed = true) { every { isSupported } returns flowOf(false) },
+                privateChatServiceFacade = mockk(relaxed = true),
                 contactsServiceFacade =
                     mockk {
                         every { contacts } returns
@@ -451,7 +451,7 @@ class PeerProfileTradeAgainPresenterTest : PresentationKoinTestBase() {
                 PeerProfilePresenter(
                     userProfileServiceFacade = userProfileServiceFacade,
                     reputationServiceFacade = mockk(relaxed = true) { every { scoreByUserProfileId } returns MutableStateFlow(emptyMap()) },
-                    privateChatServiceFacade = mockk(relaxed = true) { every { isSupported } returns flowOf(false) },
+                    privateChatServiceFacade = mockk(relaxed = true),
                     contactsServiceFacade =
                         mockk {
                             every { contacts } returns MutableStateFlow(emptyList())

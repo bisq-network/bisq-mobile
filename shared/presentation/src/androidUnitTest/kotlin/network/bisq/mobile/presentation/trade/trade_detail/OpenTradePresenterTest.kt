@@ -89,11 +89,7 @@ class OpenTradePresenterTest : PresentationKoinTestBase() {
                 tradeReadStateRepository,
                 tradesServiceFacade,
                 userProfileServiceFacade,
-                testCommunityHubService(
-                    enabled = enabledSegments,
-                    requiredFeatures = emptyMap(),
-                    dispatcher = UnconfinedTestDispatcher(testScheduler),
-                ),
+                testCommunityHubService(enabled = enabledSegments),
                 tradeFlowPresenter,
             )
     }

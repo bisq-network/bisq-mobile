@@ -62,16 +62,9 @@ Do **not** extend `CoroutineTestBase` or `KoinIntegrationTestBase` directly.
 | `jsonDataStoreSerializerTestSupport(...)` | `shared/test-utils/src/commonMain/kotlin/.../test/datastore/JsonDataStoreSerializerTestSupport.kt` |
 | `WebLinkDialogTestSupport` | `shared/presentation/src/androidUnitTest/kotlin/.../dialog/WebLinkDialogTestSupport.kt` |
 
-`testCommunityHubService(...)` builds a real `CommunityHubService` on a test dispatcher — never
-hand-roll the constructor plus an anonymous `BackendCapabilitiesService` again. Pass `capabilities`
-a `MutableStateFlow` to move the backend manifest mid-test, and `dispatcher =
-UnconfinedTestDispatcher(testScheduler)` from inside `runTest` so `advanceUntilIdle()` drives the
-service's own scope. `requiredFeatures` defaults to production's own map and `capabilities` to the
-fail-closed manifest, which is deliberate — a test asserting a segment is live goes red on the day
-that segment starts requiring a backend feature, which is exactly what you want to be told. Default
-it to `emptyMap()` instead and that test would keep quietly passing. So a test about anything other
-than the capability gate has to pass `requiredFeatures = emptyMap()` itself; omitting it makes the
-test's fate depend on a map it never mentions.
+`testCommunityHubService(...)` builds a real `CommunityHubService` — never mock it. Pass `enabled`
+for fixed live segments, or a `MutableStateFlow` as `liveSegments` to move them mid-test (a segment
+coming or going).
 
 `testPublicChatChannel(...)` builds a `CommonPublicChatChannel` holding one message, for seeding a
 mocked `PublicChatServiceFacade.channels`. Use `DISCUSSION_MESSAGE_TEXT` and `SUPPORT_MESSAGE_TEXT`

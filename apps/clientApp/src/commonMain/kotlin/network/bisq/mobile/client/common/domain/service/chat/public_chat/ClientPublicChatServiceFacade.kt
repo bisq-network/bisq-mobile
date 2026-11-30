@@ -34,14 +34,13 @@ import network.bisq.mobile.data.replicated.chat.reactions.ReactionEnum
 import network.bisq.mobile.data.replicated.user.profile.UserProfileVO
 import network.bisq.mobile.data.replicated.user.profile.UserProfileVOExtension.id
 import network.bisq.mobile.data.service.ServiceFacade
+import network.bisq.mobile.data.service.bootstrap.ApplicationBootstrapFacade
 import network.bisq.mobile.data.service.chat.public_chat.PublicChatNotAuthorException
 import network.bisq.mobile.data.service.chat.public_chat.PublicChatRemovalRejectedException
 import network.bisq.mobile.data.service.chat.public_chat.PublicChatSendRefusedException
 import network.bisq.mobile.data.service.chat.public_chat.PublicChatSendRejection
 import network.bisq.mobile.data.service.chat.public_chat.PublicChatServiceFacade
 import network.bisq.mobile.data.service.user_profile.UserProfileServiceFacade
-import network.bisq.mobile.domain.service.capabilities.BackendCapabilitiesService
-import network.bisq.mobile.domain.service.capabilities.Feature
 import network.bisq.mobile.domain.service.community.CommunityHubService
 import network.bisq.mobile.domain.service.community.CommunitySegment
 import network.bisq.mobile.domain.utils.getLogger
@@ -49,9 +48,6 @@ import network.bisq.mobile.presentation.common.ui.base.GlobalUiManager
 
 /**
  * The Discussions and Support channels over the trusted node's API.
- *
- * Gated on [Feature.PUBLIC_CHAT] exactly like private chat: a node without it serves none of these
- * endpoints, and subscribing anyway costs a subscribe timeout per topic rather than failing fast.
  *
  * Three topics feed this, all subscribed unscoped. Where it departs from the private sibling is
  * removal: a public message really disappears — a delete, the removal half of an edit, or the P2P
@@ -62,7 +58,6 @@ import network.bisq.mobile.presentation.common.ui.base.GlobalUiManager
  */
 class ClientPublicChatServiceFacade(
     private val apiGateway: PublicChatApiGateway,
-    private val backendCapabilitiesService: BackendCapabilitiesService,
     private val userProfileServiceFacade: UserProfileServiceFacade,
     private val communityHubService: CommunityHubService,
     private val json: Json,
@@ -76,12 +71,6 @@ class ClientPublicChatServiceFacade(
     // loggers whose immutable StaticConfig drops warnings and ignores Logger.setLogWriters, so a
     // global writer swap captures nothing there (see Logging.kt).
     override var log: Logger = getLogger("ClientPublicChatServiceFacade")
-
-    override val isSupported: Flow<Boolean>
-        get() =
-            backendCapabilitiesService.capabilities
-                .map { it.isSupported(Feature.PUBLIC_CHAT) }
-                .distinctUntilChanged()
 
     private val _channels = MutableStateFlow<List<CommonPublicChatChannel>>(emptyList())
     override val channels: StateFlow<List<CommonPublicChatChannel>> = _channels.asStateFlow()
@@ -110,30 +99,21 @@ class ClientPublicChatServiceFacade(
         super<ServiceFacade>.activate()
 
         serviceScope.launch(defaultDispatcher) {
-            // Awaited rather than read as a snapshot: this facade is activated before
-            // ConfigServiceFacade, which is what publishes the node's capabilities, so at this
-            // point the capability set is still the legacy baseline and a snapshot would always say
-            // "unsupported" — silently leaving the feature dead for the whole session.
-            backendCapabilitiesService.capabilities.first { it.isSupported(Feature.PUBLIC_CHAT) }
-
-            // The second precondition: the segment being live, not just the capability key. The hub's
-            // Discussions segment is the only route to a public chat thread, and
-            // TabContainerPresenter hides the Community tab outright while no segment is live — so
-            // without this the facade would subscribe to three topics and hold both channels' full
-            // history for a screen the user cannot open. Same argument as
-            // CommunityUnreadCountAggregator, one layer down. Kept separate from the capability await
-            // above rather than folded into it: liveSegments happens to imply the capability today,
-            // through REQUIRED_FEATURES, and that is a mapping this file does not own.
+            // The segment has to be live. The hub's Discussions segment is the only route to a public
+            // chat thread, and TabContainerPresenter hides the Community tab outright while no segment
+            // is live — so without this the facade would subscribe to three topics and hold both
+            // channels' full history for a screen the user cannot open. Same argument as
+            // CommunityUnreadCountAggregator, one layer down.
             communityHubService.liveSegments.first { CommunitySegment.DISCUSSIONS in it }
 
-            // The third precondition, and it has to be met BEFORE subscribing. On the node a null
+            // The second precondition, and it has to be met BEFORE subscribing. On the node a null
             // selected profile means there is no identity at all, so it drops the message; here it
             // usually means the profile has not arrived yet, because ClientUserProfileServiceFacade
             // fetches it over the same WebSocket this subscription is racing. Dropping on that would
             // discard the whole snapshot — which arrives once, and is not resent until a reconnect.
             userProfileServiceFacade.selectedUserProfile.filterNotNull().first()
             refreshMyIdentityIds()
-            log.i { "Public chat is supported by the paired node; subscribing" }
+            log.i { "Public chat: subscribing" }
 
             launch { observeSelectedProfileChanges() }
             launch { subscribeChannels() }
@@ -211,7 +191,8 @@ class ClientPublicChatServiceFacade(
     }
 
     override suspend fun consumeNotifications(channelId: String) {
-        if (globalUiManager.notifyIfDemoModeRestricted()) return
+        // Silent in demo: opening a thread consumes on its own, so it is no user action to refuse.
+        if (ApplicationBootstrapFacade.isDemo) return
         apiGateway
             .consumeNotifications(channelId)
             // The channel id is logged, unlike private chat's: "discussion.bisq" names a public room,

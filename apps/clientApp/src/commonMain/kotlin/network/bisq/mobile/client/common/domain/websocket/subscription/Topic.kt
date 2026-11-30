@@ -122,7 +122,7 @@ enum class Topic(
     //
     // TODO on a node that authorizes subscriptions per topic, a withheld permission also lands
     //  these in SubscriptionsFailedDialog under a heading about connection problems — revisit the
-    //  grouping there. See PrivateChatServiceFacade.isSupported.
+    //  grouping there. See PrivateChatServiceFacade.
     PRIVATE_CHAT_CHANNELS(
         typeOf<List<TwoPartyPrivateChatChannelDto>>(),
         TopicImportance.COSMETIC,

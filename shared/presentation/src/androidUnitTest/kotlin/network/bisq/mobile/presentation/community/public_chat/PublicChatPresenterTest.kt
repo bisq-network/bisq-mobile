@@ -65,7 +65,6 @@ class PublicChatPresenterTest : PresentationKoinTestBase() {
     override fun onKoinReady() {
         I18nSupport.initialize("en")
         every { publicChatServiceFacade.channels } returns channels
-        every { publicChatServiceFacade.isSupported } returns flowOf(true)
         every { userProfileServiceFacade.ignoredProfileIds } returns ignoredProfileIds
         every { userProfileServiceFacade.userProfiles } returns userProfiles
         // Mirrors production, where consuming drives the channel's unread count to zero — on the node

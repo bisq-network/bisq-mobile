@@ -13,14 +13,11 @@ import bisqapps.shared.presentation.generated.resources.nav_user
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import network.bisq.mobile.domain.analytics.AnalyticsEvent
-import network.bisq.mobile.domain.service.capabilities.BackendCapabilitiesService
-import network.bisq.mobile.domain.service.capabilities.Feature
 import network.bisq.mobile.domain.service.community.CommunityHubService
 import network.bisq.mobile.domain.service.community.CommunitySegment
 import network.bisq.mobile.i18n.UiString
@@ -29,7 +26,6 @@ import network.bisq.mobile.presentation.common.ui.navigation.NavRoute
 import network.bisq.mobile.presentation.main.MainPresenter
 
 abstract class MiscItemsPresenter(
-    private val backendCapabilitiesService: BackendCapabilitiesService,
     private val communityHubService: CommunityHubService,
     mainPresenter: MainPresenter,
 ) : BasePresenter(mainPresenter) {
@@ -38,21 +34,15 @@ abstract class MiscItemsPresenter(
 
     override fun onViewAttached() {
         super.onViewAttached()
-        combine(backendCapabilitiesService.capabilities, communityHubService.liveSegments) { capabilities, liveSegments ->
-            buildSections(
-                showNetwork = capabilities.isSupported(Feature.NETWORK_INFO),
-                showContacts = CommunitySegment.CONTACTS in liveSegments,
-            )
-        }.onEach { sections -> _uiState.update { it.copy(sections = sections) } }
+        communityHubService.liveSegments
+            .map { liveSegments -> buildSections(showContacts = CommunitySegment.CONTACTS in liveSegments) }
+            .onEach { sections -> _uiState.update { it.copy(sections = sections) } }
             .launchIn(presenterScope)
     }
 
     abstract fun getPaymentAccountNavRoute(): NavRoute
 
-    private fun buildSections(
-        showNetwork: Boolean,
-        showContacts: Boolean,
-    ): List<MenuSection> {
+    private fun buildSections(showContacts: Boolean): List<MenuSection> {
         val identityItems =
             listOf(
                 MenuItem(
@@ -115,16 +105,14 @@ abstract class MiscItemsPresenter(
                 ),
             )
         val appMenuItems = addCustomSettings(appItems).toMutableList()
-        if (showNetwork) {
-            appMenuItems.add(
-                appMenuItems.size.coerceAtMost(2),
-                MenuItem(
-                    label = UiString("mobile.more.network"),
-                    icon = Res.drawable.nav_network,
-                    route = NavRoute.NetworkOverview,
-                ),
-            )
-        }
+        appMenuItems.add(
+            appMenuItems.size.coerceAtMost(2),
+            MenuItem(
+                label = UiString("mobile.more.network"),
+                icon = Res.drawable.nav_network,
+                route = NavRoute.NetworkOverview,
+            ),
+        )
         return listOf(
             MenuSection(title = UiString("mobile.more.section.identity"), items = identityItems),
             MenuSection(title = UiString("mobile.more.section.tradingSetup"), items = tradingSetupItems),
