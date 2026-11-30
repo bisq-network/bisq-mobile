@@ -26,6 +26,22 @@ fun MyTradesScreen(initialTab: Int = 0) {
 
     val uiState by presenter.uiState.collectAsState()
 
+    MyTradesContent(
+        uiState = uiState,
+        onAction = presenter::onAction,
+        openTrades = { OpenTradeListScreen() },
+        closedTrades = { ClosedTradeListScreen() },
+    )
+}
+
+/** The tab row and the selected list; the lists are slots so the tabs render without their presenters. */
+@Composable
+internal fun MyTradesContent(
+    uiState: MyTradesUiState,
+    onAction: (MyTradesUiAction) -> Unit,
+    openTrades: @Composable () -> Unit,
+    closedTrades: @Composable () -> Unit,
+) {
     val tabOptions = listOf("mobile.myTrades.tab.open".i18n(), "mobile.myTrades.tab.history".i18n())
 
     BisqStaticLayout(
@@ -35,15 +51,13 @@ fun MyTradesScreen(initialTab: Int = 0) {
             ToggleTab(
                 options = tabOptions,
                 selectedOption = tabOptions.getOrElse(uiState.selectedTab) { tabOptions.first() },
-                onOptionSelect = { option ->
-                    presenter.onAction(MyTradesUiAction.OnSelectTab(tabOptions.indexOf(option)))
-                },
+                onOptionSelect = { option -> onAction(MyTradesUiAction.OnSelectTab(tabOptions.indexOf(option))) },
                 getDisplayString = { it },
             )
 
             when (uiState.selectedTab) {
-                1 -> ClosedTradeListScreen()
-                else -> OpenTradeListScreen()
+                1 -> closedTrades()
+                else -> openTrades()
             }
         }
     }
