@@ -2,8 +2,6 @@ package network.bisq.mobile.client.common.domain.service.config
 
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.parseUrl
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,7 +17,6 @@ import network.bisq.mobile.client.common.domain.websocket.api_proxy.WebSocketRes
 import network.bisq.mobile.data.replicated.config.TradeAmountLimitsVO
 import network.bisq.mobile.data.service.ServiceFacade
 import network.bisq.mobile.data.service.config.ConfigServiceFacade
-import network.bisq.mobile.domain.service.capabilities.Feature
 import network.bisq.mobile.domain.utils.resultCatching
 
 /**
@@ -30,10 +27,9 @@ import network.bisq.mobile.domain.utils.resultCatching
  * stale-while-revalidate flow on [activate]:
  *  1. surface the cached values immediately for fast render;
  *  2. wait for the connect handshake ([WebSocketClientService.nodeInfo]), which carries the node's
- *     version and, on a node with `/info`, its features; those are published right away;
- *  3. if the version (and the handshake features, when present) match the cache we skip the fetches;
- *  4. otherwise fetch, emit, and re-persist tagged with the new version. The `/config/capabilities`
- *     manifest is only requested when the handshake carried no features (node without `/info`).
+ *     version and features; the features are published right away;
+ *  3. if the version and the features match the cache we skip the limits fetch;
+ *  4. otherwise fetch, emit, and re-persist tagged with the new version.
  *
  * Containerised nodes report a per-image `imageVersion` that advances with every image release even
  * when the core api version does not, so it is the freshness key when present; other nodes only have
@@ -44,11 +40,10 @@ import network.bisq.mobile.domain.utils.resultCatching
  * revalidates. Pairing is detected as a change of the server-issued client id, which every pairing
  * renews — including a re-pair with the same node.
  *
- * Each field resolves independently. A genuine 404 is definitive: trade-amount limits fall back to
- * [TradeAmountLimitsVO.DEFAULT] (still usable), and the features manifest falls back to
- * [Feature.LEGACY_BASELINE_KEYS] so features that predate the manifest stay available (newer/unknown
- * features are absent, hence hidden). A transient failure keeps the last good value and retries on the
- * next bootstrap; we only persist a version's entry once both fields have a definitive answer.
+ * The features are definitive once the handshake lands; a feature the node does not list is absent,
+ * hence hidden. For the trade-amount limits a genuine 404 is definitive and falls back to
+ * [TradeAmountLimitsVO.DEFAULT] (still usable), while a transient failure keeps the last good value and
+ * retries on the next bootstrap; we only persist a version's entry once the limits are definitive.
  */
 class ClientConfigServiceFacade(
     private val configApiGateway: ConfigApiGateway,
@@ -60,16 +55,14 @@ class ClientConfigServiceFacade(
     private val _tradeAmountLimits = MutableStateFlow(TradeAmountLimitsVO.DEFAULT)
     override val tradeAmountLimits: StateFlow<TradeAmountLimitsVO> = _tradeAmountLimits.asStateFlow()
 
-    // Start from the legacy baseline so features that predate the manifest (closed-trades) aren't
-    // hidden while paired with a node that has them but not yet the /config/capabilities endpoint.
-    private val _supportedFeatures = MutableStateFlow(Feature.LEGACY_BASELINE_KEYS)
+    private val _supportedFeatures = MutableStateFlow(emptySet<String>())
     override val supportedFeatures: StateFlow<Set<String>> = _supportedFeatures.asStateFlow()
 
     override suspend fun activate() {
         super<ServiceFacade>.activate()
         serviceScope.launch {
             // First emission is startup: load with the cache honored. Every later change of the
-            // client id is a completed (re-)pairing: drop the cache so the manifest is refetched
+            // client id is a completed (re-)pairing: drop the cache so the config is refetched
             // even when host and api version are unchanged. collectLatest also cancels a load
             // stranded by the pairing flow's connection churn once the new pairing lands.
             var startedUp = false
@@ -89,7 +82,7 @@ class ClientConfigServiceFacade(
     // Back to the startup values; the disk cache is keyed by node, so it stays
     override suspend fun clearState() {
         _tradeAmountLimits.value = TradeAmountLimitsVO.DEFAULT
-        _supportedFeatures.value = Feature.LEGACY_BASELINE_KEYS
+        _supportedFeatures.value = emptySet()
     }
 
     private suspend fun loadConfig() {
@@ -113,35 +106,25 @@ class ClientConfigServiceFacade(
         // meanwhile. A re-pair cancels the wait through collectLatest.
         log.d { "Config: waiting for the connect handshake" }
         val info = webSocketClientService.nodeInfo.filterNotNull().first()
-        val handshakeFeatures = info.features?.toSet()
-        handshakeFeatures?.let { _supportedFeatures.value = it }
+        // Only a node rejected as incompatible (older than `/info`) has no features; it gets none.
+        val features = info.features?.toSet() ?: emptySet()
+        _supportedFeatures.value = features
 
-        // Handshake features that differ from the cache mean the node changed under the same version
-        // key, so the cached limits are not trusted either.
+        // Features that differ from the cache mean the node changed under the same version key, so the
+        // cached limits are not trusted either.
         val version = info.imageVersion ?: info.version
-        val featuresMatchCache = handshakeFeatures == null || handshakeFeatures == validCached?.supportedFeatures
-        if (validCached != null && validCached.apiVersion == version && featuresMatchCache) {
+        if (validCached != null && validCached.apiVersion == version && features == validCached.supportedFeatures) {
             log.d { "Config: cache hit for $version; skipping fetch" }
             return
         }
 
-        // The limits fetch is independent of the manifest (when one is needed), so they run concurrently
-        // and bootstrap pays one Tor round-trip, not two.
-        val (limits, features) =
-            coroutineScope {
-                val limitsDeferred = async { resolveLimits(configApiGateway.getTradeAmountLimits()) }
-                val features =
-                    handshakeFeatures?.let { Resolved(it, definitive = true) }
-                        ?: resolveFeatures(configApiGateway.getCapabilities())
-                limitsDeferred.await() to features
-            }
+        val limits = resolveLimits(configApiGateway.getTradeAmountLimits())
         _tradeAmountLimits.value = limits.value
-        _supportedFeatures.value = features.value
 
-        // Only persist when both fields are definitive — a transient failure on either must not cache a
-        // wrong value for the version (it would suppress the retry).
-        if (hostHash != null && limits.definitive && features.definitive) {
-            resultCatching { configCacheRepository.set(ConfigCacheEntry(hostHash, version, limits.value, features.value)) }
+        // Only persist definitive limits — a transient failure must not cache a wrong value for the
+        // version (it would suppress the retry).
+        if (hostHash != null && limits.definitive) {
+            resultCatching { configCacheRepository.set(ConfigCacheEntry(hostHash, version, limits.value, features)) }
         }
     }
 
@@ -154,23 +137,6 @@ class ClientConfigServiceFacade(
                 } else {
                     log.d(e) { "Config: transient trade-amount-limits failure; will retry next bootstrap" }
                     Resolved(_tradeAmountLimits.value, definitive = false)
-                }
-            },
-        )
-
-    private fun resolveFeatures(result: Result<ApiCapabilitiesDto>): Resolved<Set<String>> =
-        result.fold(
-            onSuccess = { Resolved(it.features.toSet(), definitive = true) },
-            onFailure = { e ->
-                if (e.isEndpointAbsent()) {
-                    // Node predates the manifest: assume the legacy baseline so pre-manifest features
-                    // (closed-trades) stay available; newer features are absent, hence hidden.
-                    Resolved(Feature.LEGACY_BASELINE_KEYS, definitive = true)
-                } else {
-                    // Transient (or an ambiguous non-404 error): keep the current value — which is the
-                    // legacy baseline until a manifest succeeds — and retry on the next bootstrap.
-                    log.d(e) { "Config: transient capabilities failure; will retry next bootstrap" }
-                    Resolved(_supportedFeatures.value, definitive = false)
                 }
             },
         )

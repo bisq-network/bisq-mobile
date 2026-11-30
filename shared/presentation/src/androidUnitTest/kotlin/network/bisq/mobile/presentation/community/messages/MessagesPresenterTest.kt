@@ -198,8 +198,6 @@ class MessagesPresenterTest : PresentationKoinTestBase() {
         val backing = MutableStateFlow<List<TwoPartyPrivateChatChannel>>(emptyList())
         override val channels: StateFlow<List<TwoPartyPrivateChatChannel>> = backing.asStateFlow()
 
-        override val isSupported: Flow<Boolean> = flowOf(true)
-
         override suspend fun findOrCreateChannel(peerProfileId: String) = Result.success("discussion.a-b")
 
         override suspend fun sendChatMessage(

@@ -124,11 +124,6 @@ class PublicChatPresenter(
                         _uiState.update { it.copy(showChatRulesWarnBox = settings.showChatRulesWarnBox) }
                     }
                 }
-                launch {
-                    publicChatServiceFacade.isSupported.collect { isSupported ->
-                        _uiState.update { it.copy(isSupported = isSupported) }
-                    }
-                }
                 launch { observeMyProfiles() }
                 launch { observeReadCountUpdates() }
                 // Disabled until the channel resolves: the composer is rendered outside the loading
@@ -253,8 +248,8 @@ class PublicChatPresenter(
      * Waits indefinitely rather than timing out. A timeout is a node-shaped assumption — there the
      * channel is in memory before the facade activates — while on Bisq Connect the same code waits
      * for a WebSocket subscribe and its snapshot over Tor on a cold start, and would routinely render
-     * "the channel could not be loaded" against a healthy node. The terminal states are
-     * [PublicChatUiState.isSupported] and an explicit facade failure, never a clock.
+     * "the channel could not be loaded" against a healthy node. The terminal state is an explicit
+     * facade failure, never a clock.
      */
     private suspend fun awaitChannel(): CommonPublicChatChannel =
         publicChatServiceFacade.channels

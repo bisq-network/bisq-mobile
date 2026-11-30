@@ -6,8 +6,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
-import network.bisq.mobile.domain.service.capabilities.BackendCapabilities
-import network.bisq.mobile.domain.service.capabilities.Feature
 import network.bisq.mobile.domain.service.community.CommunitySegment
 import network.bisq.mobile.presentation.common.ui.navigation.NavRoute
 import network.bisq.mobile.presentation.main.MainPresenter
@@ -20,24 +18,16 @@ import kotlin.test.assertNull
 @OptIn(ExperimentalCoroutinesApi::class)
 class CommunityHubPresenterTest : PresentationKoinTestBase() {
     private lateinit var mainPresenter: MainPresenter
-    private lateinit var capabilitiesFlow: MutableStateFlow<BackendCapabilities>
 
     override fun onKoinReady() {
         mainPresenter = mockk(relaxed = true)
-        capabilitiesFlow = MutableStateFlow(BackendCapabilities.UNAVAILABLE)
     }
 
     private fun kotlinx.coroutines.test.TestScope.createAttachedPresenter(
         enabled: Set<CommunitySegment> = emptySet(),
-        requiredFeatures: Map<CommunitySegment, Feature> = emptyMap(),
+        liveSegments: MutableStateFlow<Set<CommunitySegment>> = MutableStateFlow(enabled),
     ): CommunityHubPresenter {
-        val hubService =
-            testCommunityHubService(
-                enabled = enabled,
-                requiredFeatures = requiredFeatures,
-                capabilities = capabilitiesFlow,
-                dispatcher = UnconfinedTestDispatcher(testScheduler),
-            )
+        val hubService = testCommunityHubService(liveSegments = liveSegments)
         val presenter = CommunityHubPresenter(mainPresenter, hubService)
         presenter.onViewAttached()
         advanceUntilIdle()
@@ -48,12 +38,7 @@ class CommunityHubPresenterTest : PresentationKoinTestBase() {
     fun `per-segment unread counts are seeded synchronously and updated live`() =
         runTest {
             val hubService =
-                testCommunityHubService(
-                    enabled = setOf(CommunitySegment.DISCUSSIONS, CommunitySegment.MESSAGES),
-                    requiredFeatures = emptyMap(),
-                    capabilities = capabilitiesFlow,
-                    dispatcher = UnconfinedTestDispatcher(testScheduler),
-                )
+                testCommunityHubService(enabled = setOf(CommunitySegment.DISCUSSIONS, CommunitySegment.MESSAGES))
             hubService.setUnreadCounts(mapOf(CommunitySegment.MESSAGES to 3))
 
             val presenter = CommunityHubPresenter(mainPresenter, hubService)
@@ -109,17 +94,12 @@ class CommunityHubPresenterTest : PresentationKoinTestBase() {
     @Test
     fun `selection falls back to the first live segment when the selected one goes away`() =
         runTest {
-            val presenter =
-                createAttachedPresenter(
-                    enabled = setOf(CommunitySegment.DISCUSSIONS, CommunitySegment.MESSAGES),
-                    requiredFeatures = mapOf(CommunitySegment.MESSAGES to Feature.NETWORK_INFO),
-                )
-            capabilitiesFlow.value = BackendCapabilities(setOf(Feature.NETWORK_INFO.key))
-            advanceUntilIdle()
+            val liveSegments = MutableStateFlow(setOf(CommunitySegment.DISCUSSIONS, CommunitySegment.MESSAGES))
+            val presenter = createAttachedPresenter(liveSegments = liveSegments)
             presenter.onAction(CommunityHubUiAction.OnSegmentSelect(CommunitySegment.MESSAGES))
             assertEquals(CommunitySegment.MESSAGES, presenter.uiState.value.selectedSegment)
 
-            capabilitiesFlow.value = BackendCapabilities.UNAVAILABLE
+            liveSegments.value = setOf(CommunitySegment.DISCUSSIONS)
             advanceUntilIdle()
 
             assertEquals(listOf(CommunitySegment.DISCUSSIONS), presenter.uiState.value.liveSegments)
@@ -165,22 +145,19 @@ class CommunityHubPresenterTest : PresentationKoinTestBase() {
     @Test
     fun `deep-link segment is honored once it becomes live, then only once`() =
         runTest {
-            // CONTACTS is enabled but gated on a backend feature that is not supported yet.
-            val presenter =
-                createAttachedPresenter(
-                    enabled = setOf(CommunitySegment.DISCUSSIONS, CommunitySegment.CONTACTS),
-                    requiredFeatures = mapOf(CommunitySegment.CONTACTS to Feature.NETWORK_INFO),
-                )
+            // CONTACTS is not live yet.
+            val liveSegments = MutableStateFlow(setOf(CommunitySegment.DISCUSSIONS))
+            val presenter = createAttachedPresenter(liveSegments = liveSegments)
             presenter.selectInitialSegment(CommunitySegment.CONTACTS)
             assertEquals(CommunitySegment.DISCUSSIONS, presenter.uiState.value.selectedSegment)
 
-            capabilitiesFlow.value = BackendCapabilities(supportedFeatures = setOf(Feature.NETWORK_INFO.key))
+            liveSegments.value = setOf(CommunitySegment.DISCUSSIONS, CommunitySegment.CONTACTS)
             advanceUntilIdle()
             assertEquals(CommunitySegment.CONTACTS, presenter.uiState.value.selectedSegment)
 
             // The deep-link must not re-assert itself over the user's later choice.
             presenter.onAction(CommunityHubUiAction.OnSegmentSelect(CommunitySegment.DISCUSSIONS))
-            capabilitiesFlow.value = BackendCapabilities(supportedFeatures = setOf(Feature.NETWORK_INFO.key, "x"))
+            liveSegments.value = setOf(CommunitySegment.DISCUSSIONS, CommunitySegment.CONTACTS, CommunitySegment.MESSAGES)
             advanceUntilIdle()
             assertEquals(CommunitySegment.DISCUSSIONS, presenter.uiState.value.selectedSegment)
         }

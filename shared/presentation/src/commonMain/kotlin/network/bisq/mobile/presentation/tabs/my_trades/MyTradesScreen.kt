@@ -25,34 +25,25 @@ fun MyTradesScreen(initialTab: Int = 0) {
     LaunchedEffect(initialTab) { presenter.setInitialTab(initialTab) }
 
     val uiState by presenter.uiState.collectAsState()
-    val showHistoryTab by presenter.showHistoryTab.collectAsState()
 
-    val tabOptions =
-        buildList {
-            add("mobile.myTrades.tab.open".i18n())
-            if (showHistoryTab) add("mobile.myTrades.tab.history".i18n())
-        }
+    val tabOptions = listOf("mobile.myTrades.tab.open".i18n(), "mobile.myTrades.tab.history".i18n())
 
     BisqStaticLayout(
         contentPadding = PaddingValues(all = BisqUIConstants.Zero),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            if (showHistoryTab) {
-                ToggleTab(
-                    options = tabOptions,
-                    selectedOption = tabOptions.getOrElse(uiState.selectedTab) { tabOptions.first() },
-                    onOptionSelect = { option ->
-                        presenter.onAction(MyTradesUiAction.OnSelectTab(tabOptions.indexOf(option)))
-                    },
-                    getDisplayString = { it },
-                )
+            ToggleTab(
+                options = tabOptions,
+                selectedOption = tabOptions.getOrElse(uiState.selectedTab) { tabOptions.first() },
+                onOptionSelect = { option ->
+                    presenter.onAction(MyTradesUiAction.OnSelectTab(tabOptions.indexOf(option)))
+                },
+                getDisplayString = { it },
+            )
 
-                when (uiState.selectedTab) {
-                    1 -> ClosedTradeListScreen()
-                    else -> OpenTradeListScreen()
-                }
-            } else {
-                OpenTradeListScreen()
+            when (uiState.selectedTab) {
+                1 -> ClosedTradeListScreen()
+                else -> OpenTradeListScreen()
             }
         }
     }

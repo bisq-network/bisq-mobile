@@ -1,6 +1,5 @@
 package network.bisq.mobile.data.service.chat.public_chat
 
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import network.bisq.mobile.data.replicated.chat.Citation
 import network.bisq.mobile.data.replicated.chat.common.CommonPublicChatChannel
@@ -26,17 +25,6 @@ import network.bisq.mobile.data.service.LifeCycleAware
  * is gone.
  */
 interface PublicChatServiceFacade : LifeCycleAware {
-    /**
-     * Always true on the node, which runs the channels in-process. On Bisq Connect it tracks whether
-     * the paired trusted node advertises the `public-chat` capability — an older node exposes none of
-     * these endpoints, so callers must hide the entry point rather than let the calls fail.
-     *
-     * A flow rather than a snapshot, for the reason `PrivateChatServiceFacade.isSupported` documents:
-     * on Bisq Connect the capability set starts at the legacy baseline, so a caller that reads it once
-     * can latch "unsupported" for good.
-     */
-    val isSupported: Flow<Boolean>
-
     /** One channel per domain: `discussion.bisq` and `support.support`. */
     val channels: StateFlow<List<CommonPublicChatChannel>>
 

@@ -79,15 +79,12 @@ class PeerProfilePresenter(
     /** The peer this presenter is bound to; null until [initialize]. */
     private var profileId: String? = null
     private var ignoredStateJob: Job? = null
-    private var privateChatSupportJob: Job? = null
     private var peerOffersJob: Job? = null
     private var hasTradedWithJob: Job? = null
 
     /** The loaded offer models by id, so a row tap resolves to the exact model the wizard needs. */
     private var peerOfferModels: Map<String, OfferItemPresentationModel> = emptyMap()
 
-    /** Latest value of [PrivateChatServiceFacade.isSupported]; see [observePrivateChatSupport]. */
-    private var isPrivateChatSupported: Boolean = false
     private var loadProfileJob: Job? = null
     private var reputationJob: Job? = null
 
@@ -111,7 +108,6 @@ class PeerProfilePresenter(
         this.profileId = profileId
         loadProfile(profileId)
         observeIgnoredState(profileId)
-        observePrivateChatSupport()
         observeContactState(profileId)
         loadPeerOffers(profileId)
         loadHasTradedWith(profileId)
@@ -399,22 +395,6 @@ class PeerProfilePresenter(
     }
 
     /**
-     * On Bisq Connect the capability set starts at the legacy baseline and only becomes accurate once
-     * the node's manifest arrives. Reading it once meant a profile opened before then hid the button
-     * for the life of the screen, with re-navigating the only way back.
-     */
-    private fun observePrivateChatSupport() {
-        privateChatSupportJob?.cancel()
-        privateChatSupportJob =
-            presenterScope.launch {
-                privateChatServiceFacade.isSupported.collect { isSupported ->
-                    isPrivateChatSupported = isSupported
-                    _uiState.update { it.copy(canSendPrivateMessage = canSendPrivateMessage(it)) }
-                }
-            }
-    }
-
-    /**
      * Binds to the facade's ignored-ids flow rather than tracking the state locally, so an
      * ignore/unignore performed elsewhere (chat context menu, ignored-users list) is reflected here
      * live. It is a StateFlow, so the current value arrives immediately and no seed call is needed.
@@ -478,8 +458,7 @@ class PeerProfilePresenter(
      * a DM with yourself would create a `sorted(me, me)` channel.
      */
     private fun canSendPrivateMessage(state: PeerProfileUiState): Boolean =
-        isPrivateChatSupported &&
-            !state.isIgnored &&
+        !state.isIgnored &&
             !state.isOwnProfile &&
             state.userProfile != null
 

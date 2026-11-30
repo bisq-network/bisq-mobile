@@ -119,7 +119,7 @@ class PeerProfileScreenUiTest : PresentationInjectComposeUiTestBase() {
 
         userProfileServiceFacade = mockk(relaxed = true)
         reputationServiceFacade = mockk(relaxed = true)
-        privateChatServiceFacade = mockk(relaxed = true) { every { isSupported } returns flowOf(true) }
+        privateChatServiceFacade = mockk(relaxed = true)
         mainPresenter = mockk(relaxed = true)
 
         every { userProfileServiceFacade.ignoredProfileIds } returns ignoredProfileIds

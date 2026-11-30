@@ -9,8 +9,6 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import network.bisq.mobile.data.service.alert.TradeRestrictingAlertServiceFacade
 import network.bisq.mobile.data.service.settings.SettingsServiceFacade
-import network.bisq.mobile.domain.service.capabilities.BackendCapabilities
-import network.bisq.mobile.domain.service.capabilities.Feature
 import network.bisq.mobile.domain.service.community.CommunityHubService
 import network.bisq.mobile.domain.service.community.CommunitySegment
 import network.bisq.mobile.presentation.common.test_utils.FakeAppUpdateLinker
@@ -36,7 +34,6 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalCoroutinesApi::class)
 class TabContainerPresenterCommunityIconTest : PlatformPresentationKoinTestBase() {
     private val createOfferCoordinator: CreateOfferCoordinator = mockk(relaxed = true)
-    private val capabilitiesFlow = MutableStateFlow(BackendCapabilities.UNAVAILABLE)
 
     override fun beforeStartKoin() {
         super.beforeStartKoin()
@@ -45,19 +42,13 @@ class TabContainerPresenterCommunityIconTest : PlatformPresentationKoinTestBase(
 
     private fun kotlinx.coroutines.test.TestScope.buildPresenter(
         enabled: Set<CommunitySegment> = emptySet(),
-        requiredFeatures: Map<CommunitySegment, Feature> = emptyMap(),
+        liveSegments: MutableStateFlow<Set<CommunitySegment>> = MutableStateFlow(enabled),
     ): Pair<TabContainerPresenter, CommunityHubService> {
         val settingsServiceFacade = mockk<SettingsServiceFacade>(relaxed = true)
         every { settingsServiceFacade.useAnimations } returns MutableStateFlow(true)
         val tradeRestrictingAlertServiceFacade = mockk<TradeRestrictingAlertServiceFacade>(relaxed = true)
         every { tradeRestrictingAlertServiceFacade.alert } returns MutableStateFlow(null)
-        val communityHubService =
-            testCommunityHubService(
-                enabled = enabled,
-                requiredFeatures = requiredFeatures,
-                capabilities = capabilitiesFlow,
-                dispatcher = UnconfinedTestDispatcher(testScheduler),
-            )
+        val communityHubService = testCommunityHubService(liveSegments = liveSegments)
         val mainPresenter =
             MainPresenterTestFactory.create(
                 applicationLifecycleService = TestApplicationLifecycleService(),
@@ -98,18 +89,15 @@ class TabContainerPresenterCommunityIconTest : PlatformPresentationKoinTestBase(
         }
 
     @Test
-    fun `icon appears when the backend capability arrives`() =
+    fun `icon appears when a segment goes live`() =
         runTest {
-            val (presenter, _) =
-                buildPresenter(
-                    enabled = setOf(CommunitySegment.DISCUSSIONS),
-                    requiredFeatures = mapOf(CommunitySegment.DISCUSSIONS to Feature.NETWORK_INFO),
-                )
+            val liveSegments = MutableStateFlow(emptySet<CommunitySegment>())
+            val (presenter, _) = buildPresenter(liveSegments = liveSegments)
             presenter.onViewAttached()
             advanceUntilIdle()
             assertFalse(presenter.communityIconVisible.value)
 
-            capabilitiesFlow.value = BackendCapabilities(setOf(Feature.NETWORK_INFO.key))
+            liveSegments.value = setOf(CommunitySegment.DISCUSSIONS)
             advanceUntilIdle()
 
             assertTrue(presenter.communityIconVisible.value)

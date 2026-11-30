@@ -489,7 +489,7 @@ class PrivateChatPresenter(
      * ("something went wrong, try again") sends the user in circles — only a re-pairing fixes it.
      *
      * The first send can be the first 403, because the DMs keep arriving over the topics for a pairing
-     * without the permission — see [PrivateChatServiceFacade.isSupported].
+     * without the permission — see [PrivateChatServiceFacade].
      *
      * The same goes for a send the node refused outright because a profile in the conversation is
      * banned ([PrivateChatSendRefusedException]): nothing was stored, so a retry changes nothing, and

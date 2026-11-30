@@ -26,9 +26,6 @@ import network.bisq.mobile.data.replicated.user.profile.createMockUserProfile
 import network.bisq.mobile.data.service.chat.private_chat.PrivateChatNotPermittedException
 import network.bisq.mobile.data.service.chat.private_chat.PrivateChatSendRefusedException
 import network.bisq.mobile.data.service.chat.private_chat.PrivateChatSendRejection
-import network.bisq.mobile.domain.service.capabilities.BackendCapabilities
-import network.bisq.mobile.domain.service.capabilities.BackendCapabilitiesService
-import network.bisq.mobile.domain.service.capabilities.Feature
 import network.bisq.mobile.presentation.common.ui.base.GlobalUiManager
 import org.junit.Test
 import kotlin.test.assertEquals
@@ -41,9 +38,6 @@ import kotlin.test.assertTrue
 class ClientPrivateChatServiceFacadeTest : ClientKoinIntegrationTestBase() {
     private val apiGateway: PrivateChatApiGateway = mockk(relaxed = true)
     private val globalUiManager: GlobalUiManager = mockk(relaxed = true)
-    private val capabilities = MutableStateFlow(BackendCapabilities(setOf(Feature.PRIVATE_CHAT.key)))
-    private val backendCapabilitiesService: BackendCapabilitiesService =
-        mockk { every { this@mockk.capabilities } returns this@ClientPrivateChatServiceFacadeTest.capabilities }
     private val json = clientJson
 
     private val channelsObserver = WebSocketEventObserver()
@@ -63,54 +57,13 @@ class ClientPrivateChatServiceFacadeTest : ClientKoinIntegrationTestBase() {
         coEvery { apiGateway.subscribeChannels() } returns channelsObserver
         coEvery { apiGateway.subscribeMessages() } returns messagesObserver
         coEvery { apiGateway.subscribeReactions() } returns reactionsObserver
-        facade = ClientPrivateChatServiceFacade(apiGateway, backendCapabilitiesService, json, globalUiManager, testDispatcher)
+        facade = ClientPrivateChatServiceFacade(apiGateway, json, globalUiManager, testDispatcher)
     }
 
-    @Test
-    fun `is unsupported and subscribes to nothing when the node does not advertise the feature`() =
-        runTest {
-            capabilities.value = BackendCapabilities(setOf(Feature.CLOSED_TRADES.key))
-
-            assertFalse(facade.isSupported.first())
-
-            facade.activate()
-            advanceUntilIdle()
-
-            coVerify(exactly = 0) { apiGateway.subscribeChannels() }
-            coVerify(exactly = 0) { apiGateway.subscribeMessages() }
-            coVerify(exactly = 0) { apiGateway.subscribeReactions() }
-            assertTrue(facade.channels.value.isEmpty())
-        }
-
     /**
-     * The ordering this facade actually runs in: `ClientApplicationLifecycleService` activates it
-     * before `ConfigServiceFacade`, so the capability manifest has not been fetched yet and the
-     * capability set is still the legacy baseline. Reading `isSupported` once at activation left the
-     * feature dead for the whole session — every other test here seeds the capability first and so
-     * never exercised this.
-     */
-    @Test
-    fun `subscribes once the node advertises the feature, even though it was unsupported at activate`() =
-        runTest {
-            capabilities.value = BackendCapabilities(setOf(Feature.CLOSED_TRADES.key))
-
-            facade.activate()
-            advanceUntilIdle()
-            coVerify(exactly = 0) { apiGateway.subscribeChannels() }
-
-            capabilities.value = BackendCapabilities(setOf(Feature.PRIVATE_CHAT.key))
-            advanceUntilIdle()
-
-            coVerify(exactly = 1) { apiGateway.subscribeChannels() }
-            coVerify(exactly = 1) { apiGateway.subscribeMessages() }
-            coVerify(exactly = 1) { apiGateway.subscribeReactions() }
-        }
-
-    /**
-     * The node advertises `private-chat` from `/config/capabilities`, which is public and not
-     * permission-filtered, so a pairing without `PRIVATE_CHAT_CHANNELS` reaches this call with
-     * [ClientPrivateChatServiceFacade.isSupported] true. Presenters live in `:shared:presentation`
-     * and cannot see the HTTP types, so the distinction has to be made here or not at all.
+     * A pairing without `PRIVATE_CHAT_CHANNELS` still reaches this call. Presenters live in
+     * `:shared:presentation` and cannot see the HTTP types, so the distinction has to be made here
+     * or not at all.
      */
     @Test
     fun `a forbidden channel creation is reported as a withheld permission, not a generic failure`() =

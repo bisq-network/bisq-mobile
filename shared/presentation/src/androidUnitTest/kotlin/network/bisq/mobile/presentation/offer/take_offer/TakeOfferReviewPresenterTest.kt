@@ -35,8 +35,6 @@ import network.bisq.mobile.data.replicated.user.profile.createMockUserProfile
 import network.bisq.mobile.data.replicated.user.reputation.ReputationScoreVO
 import network.bisq.mobile.data.service.market_price.MarketPriceServiceFacade
 import network.bisq.mobile.data.service.trades.TakeOfferStatus
-import network.bisq.mobile.domain.service.capabilities.BackendCapabilities
-import network.bisq.mobile.domain.service.capabilities.Feature
 import network.bisq.mobile.domain.service.community.CommunitySegment
 import network.bisq.mobile.domain.service.trades.TakeOfferRefusal
 import network.bisq.mobile.i18n.I18nSupport
@@ -414,16 +412,11 @@ class TakeOfferReviewPresenterTest : PlatformPresentationKoinTestBase() {
     @Test
     fun `the support channel is withdrawn when discussions stops being live`() =
         runTest {
-            val capabilities = MutableStateFlow(BackendCapabilities(setOf(Feature.PRIVATE_CHAT.key)))
-            val fixture =
-                makeFixture(
-                    discussionsLive = true,
-                    capabilities = capabilities,
-                    requiredFeatures = mapOf(CommunitySegment.DISCUSSIONS to Feature.PRIVATE_CHAT),
-                )
+            val liveSegments = MutableStateFlow(setOf(CommunitySegment.DISCUSSIONS))
+            val fixture = makeFixture(liveSegments = liveSegments)
             assertTrue(fixture.presenter.uiState.value.isSupportChannelAvailable)
 
-            capabilities.value = BackendCapabilities.UNAVAILABLE
+            liveSegments.value = emptySet()
             advanceUntilIdle()
 
             assertFalse(fixture.presenter.uiState.value.isSupportChannelAvailable)
@@ -626,18 +619,14 @@ class TakeOfferReviewPresenterTest : PlatformPresentationKoinTestBase() {
             MainPresenterTestFactory.create(),
             marketPriceServiceFacade,
             coordinator,
-            testCommunityHubService(
-                enabled = emptySet(),
-                requiredFeatures = emptyMap(),
-                dispatcher = UnconfinedTestDispatcher(testScheduler),
-            ),
+            testCommunityHubService(enabled = emptySet()),
         )
     }
 
     private fun TestScope.makeFixture(
         discussionsLive: Boolean = false,
-        capabilities: MutableStateFlow<BackendCapabilities> = MutableStateFlow(BackendCapabilities.UNAVAILABLE),
-        requiredFeatures: Map<CommunitySegment, Feature> = emptyMap(),
+        liveSegments: MutableStateFlow<Set<CommunitySegment>> =
+            MutableStateFlow(if (discussionsLive) setOf(CommunitySegment.DISCUSSIONS) else emptySet()),
         offerOptions: List<OfferOptionVO> = emptyList(),
         priceSpec: PriceSpecVO? = null,
     ): Fixture {
@@ -656,12 +645,7 @@ class TakeOfferReviewPresenterTest : PlatformPresentationKoinTestBase() {
                 MainPresenterTestFactory.create(),
                 marketPriceServiceFacade,
                 coordinator,
-                testCommunityHubService(
-                    enabled = if (discussionsLive) setOf(CommunitySegment.DISCUSSIONS) else emptySet(),
-                    requiredFeatures = requiredFeatures,
-                    capabilities = capabilities,
-                    dispatcher = UnconfinedTestDispatcher(testScheduler),
-                ),
+                testCommunityHubService(liveSegments = liveSegments),
             )
         return Fixture(presenter, coordinator, statusFlow, errorFlow)
     }

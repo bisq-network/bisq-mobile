@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
+import network.bisq.mobile.client.common.domain.service.trades.AccountDataBannedResponse
 import network.bisq.mobile.client.common.domain.websocket.messages.WebSocketRestApiRequest
 import network.bisq.mobile.client.common.domain.websocket.messages.WebSocketRestApiResponse
 import network.bisq.mobile.client.common.domain.websocket.subscription.Topic
@@ -12,7 +13,6 @@ import network.bisq.mobile.data.replicated.common.currency.marketListDemoObj
 import network.bisq.mobile.data.replicated.offer.price.spec.FixPriceSpecVO
 import network.bisq.mobile.data.replicated.presentation.offerbook.OfferItemPresentationDto
 import network.bisq.mobile.data.replicated.settings.apiVersionSettingsVO
-import network.bisq.mobile.domain.service.capabilities.Feature
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -247,6 +247,15 @@ class WebSocketClientDemoTest {
         }
 
     @Test
+    fun `fakeResponse reports demo account data as not banned`() =
+        runTest {
+            val request = createRequest("/api/v1/trades/some-trade/account-data-banned")
+            val response = demoClient.sendRequestAndAwaitResponse(request) as WebSocketRestApiResponse
+            assertEquals(200, response.statusCode)
+            assertEquals(AccountDataBannedResponse(banned = false), Json.decodeFromString<AccountDataBannedResponse>(response.body))
+        }
+
+    @Test
     fun `fakeResponse returns empty array for unhandled path`() =
         runTest {
             val request = createRequest("/api/v1/unknown/endpoint")
@@ -453,13 +462,13 @@ class WebSocketClientDemoTest {
         }
 
     @Test
-    fun `connect publishes node info advertising closed trades`() =
+    fun `connect publishes node info without features`() =
         runTest {
             assertNull(demoClient.nodeInfo.value)
 
             demoClient.connect()
 
-            val expected = ApiInfoDto(apiVersionSettingsVO.version, features = listOf(Feature.CLOSED_TRADES.key))
+            val expected = ApiInfoDto(apiVersionSettingsVO.version, features = emptyList())
             assertEquals(expected, demoClient.nodeInfo.value)
         }
 }

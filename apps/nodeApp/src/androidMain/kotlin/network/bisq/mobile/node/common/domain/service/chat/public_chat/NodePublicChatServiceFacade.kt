@@ -18,12 +18,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.launch
@@ -81,8 +79,6 @@ class NodePublicChatServiceFacade(
     private val userProfileService: UserProfileService by lazy { applicationService.userService.get().userProfileService }
     private val userIdentityService: UserIdentityService by lazy { applicationService.userService.get().userIdentityService }
     private val bannedUserService: BannedUserService by lazy { applicationService.userService.get().bannedUserService }
-
-    override val isSupported: Flow<Boolean> = flowOf(true)
 
     private val _channels = MutableStateFlow<List<CommonPublicChatChannel>>(emptyList())
     override val channels: StateFlow<List<CommonPublicChatChannel>> = _channels.asStateFlow()

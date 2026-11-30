@@ -258,11 +258,7 @@ class ScreenAnalyticsCoverageTest : PlatformPresentationKoinTestBase() {
 
     @Test
     fun `MyTradesPresenter emits ScreenOpened_MyTrades`() {
-        val presenter =
-            MyTradesPresenter(
-                mainPresenter = mainPresenter,
-                backendCapabilitiesService = mockk(relaxed = true),
-            )
+        val presenter = MyTradesPresenter(mainPresenter = mainPresenter)
         assertEmitsOnAttach(presenter, AnalyticsEvent.ScreenOpened.MyTrades)
     }
 

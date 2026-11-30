@@ -37,9 +37,6 @@ import network.bisq.mobile.data.service.chat.public_chat.PublicChatRemovalReject
 import network.bisq.mobile.data.service.chat.public_chat.PublicChatSendRefusedException
 import network.bisq.mobile.data.service.chat.public_chat.PublicChatSendRejection
 import network.bisq.mobile.data.service.user_profile.UserProfileServiceFacade
-import network.bisq.mobile.domain.service.capabilities.BackendCapabilities
-import network.bisq.mobile.domain.service.capabilities.BackendCapabilitiesService
-import network.bisq.mobile.domain.service.capabilities.Feature
 import network.bisq.mobile.domain.service.community.CommunityHubService
 import network.bisq.mobile.domain.service.community.CommunitySegment
 import network.bisq.mobile.presentation.common.ui.base.GlobalUiManager
@@ -55,9 +52,6 @@ import kotlin.test.assertTrue
 class ClientPublicChatServiceFacadeTest : ClientKoinIntegrationTestBase() {
     private val apiGateway: PublicChatApiGateway = mockk(relaxed = true)
     private val globalUiManager: GlobalUiManager = mockk(relaxed = true)
-    private val capabilities = MutableStateFlow(BackendCapabilities(setOf(Feature.PUBLIC_CHAT.key)))
-    private val backendCapabilitiesService: BackendCapabilitiesService =
-        mockk { every { this@mockk.capabilities } returns this@ClientPublicChatServiceFacadeTest.capabilities }
     private val json = clientJson
 
     private val me: UserProfileVO = createMockUserProfile("me")
@@ -125,19 +119,13 @@ class ClientPublicChatServiceFacadeTest : ClientKoinIntegrationTestBase() {
         facade = createFacade()
     }
 
-    /** [enabledSegments] is the Community-Hub rollout config; the shipped Connect value is empty. */
+    /** [enabledSegments] are the live Community-Hub segments. */
     private fun createFacade(
         enabledSegments: Set<CommunitySegment> = setOf(CommunitySegment.DISCUSSIONS),
     ) = ClientPublicChatServiceFacade(
         apiGateway,
-        backendCapabilitiesService,
         userProfileServiceFacade,
-        CommunityHubService(
-            backendCapabilitiesService = backendCapabilitiesService,
-            enabledSegments = enabledSegments,
-            requiredFeatures = mapOf(CommunitySegment.DISCUSSIONS to Feature.PUBLIC_CHAT),
-            dispatcher = testDispatcher,
-        ),
+        CommunityHubService(MutableStateFlow(enabledSegments)),
         json,
         globalUiManager,
         testDispatcher,
@@ -153,46 +141,8 @@ class ClientPublicChatServiceFacadeTest : ClientKoinIntegrationTestBase() {
 
     // Activation preconditions
 
-    @Test
-    fun `is unsupported and subscribes to nothing when the node does not advertise the feature`() =
-        runTest {
-            capabilities.value = BackendCapabilities(setOf(Feature.CLOSED_TRADES.key))
-
-            assertFalse(facade.isSupported.first())
-
-            facade.activate()
-            advanceUntilIdle()
-
-            coVerify(exactly = 0) { apiGateway.subscribeChannels() }
-            coVerify(exactly = 0) { apiGateway.subscribeMessages() }
-            coVerify(exactly = 0) { apiGateway.subscribeReactions() }
-            assertTrue(facade.channels.value.isEmpty())
-        }
-
     /**
-     * `ClientApplicationLifecycleService` activates this facade before `ConfigServiceFacade`, which is
-     * what fetches the capability manifest — so at activation the set is still the legacy baseline.
-     * Reading it once would leave the feature dead for the whole session.
-     */
-    @Test
-    fun `subscribes once the node advertises the feature, even though it was unsupported at activate`() =
-        runTest {
-            capabilities.value = BackendCapabilities(setOf(Feature.CLOSED_TRADES.key))
-
-            facade.activate()
-            advanceUntilIdle()
-            coVerify(exactly = 0) { apiGateway.subscribeChannels() }
-
-            capabilities.value = BackendCapabilities(setOf(Feature.PUBLIC_CHAT.key))
-            advanceUntilIdle()
-
-            coVerify(exactly = 1) { apiGateway.subscribeChannels() }
-            coVerify(exactly = 1) { apiGateway.subscribeMessages() }
-            coVerify(exactly = 1) { apiGateway.subscribeReactions() }
-        }
-
-    /**
-     * The segment being live is a precondition too, not only the node's capability key. The hub's
+     * The segment being live is a precondition. The hub's
      * Discussions segment is the only route to a public chat thread — TabContainerPresenter hides
      * the Community tab entirely while no segment is live. Subscribing anyway would pull both
      * channels' full history over Tor for a screen the user cannot open.

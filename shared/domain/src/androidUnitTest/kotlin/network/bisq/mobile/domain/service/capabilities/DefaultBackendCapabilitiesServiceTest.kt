@@ -9,8 +9,6 @@ import network.bisq.mobile.data.replicated.config.TradeAmountLimitsVO
 import network.bisq.mobile.data.service.config.ConfigServiceFacade
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DefaultBackendCapabilitiesServiceTest {
@@ -28,32 +26,29 @@ class DefaultBackendCapabilitiesServiceTest {
     private fun service() = DefaultBackendCapabilitiesService(configServiceFacade, UnconfinedTestDispatcher())
 
     @Test
-    fun `maps supported feature keys into isSupported`() =
+    fun `publishes the advertised feature keys`() =
         runTest {
-            featuresFlow.value = setOf(Feature.CLOSED_TRADES.key)
+            featuresFlow.value = setOf("some-feature")
 
-            val capabilities = service().capabilities.value
-
-            assertTrue(capabilities.isSupported(Feature.CLOSED_TRADES))
-            assertEquals(setOf(Feature.CLOSED_TRADES.key), capabilities.supportedFeatures)
+            assertEquals(setOf("some-feature"), service().capabilities.value.supportedFeatures)
         }
 
     @Test
-    fun `empty manifest reports nothing supported`() =
+    fun `empty set reports nothing supported`() =
         runTest {
             featuresFlow.value = emptySet()
 
-            assertFalse(service().capabilities.value.isSupported(Feature.CLOSED_TRADES))
+            assertEquals(BackendCapabilities.UNAVAILABLE, service().capabilities.value)
         }
 
     @Test
-    fun `reacts to manifest changes`() =
+    fun `reacts to feature changes`() =
         runTest {
             val service = service()
-            assertFalse(service.capabilities.value.isSupported(Feature.CLOSED_TRADES))
+            assertEquals(emptySet(), service.capabilities.value.supportedFeatures)
 
-            featuresFlow.value = setOf(Feature.CLOSED_TRADES.key)
+            featuresFlow.value = setOf("some-feature")
 
-            assertTrue(service.capabilities.value.isSupported(Feature.CLOSED_TRADES))
+            assertEquals(setOf("some-feature"), service.capabilities.value.supportedFeatures)
         }
 }

@@ -61,41 +61,32 @@ Tests: mock shared facade interfaces in presenter tests; use client/node integra
 
 ### Feature availability services
 
-For plain backend gating, use `BackendCapabilitiesService` directly in the presenter — one
-capability, one consumer, no extra type (e.g. `MiscItemsPresenter` gating the Network item on
-`Feature.NETWORK_INFO`). That is the default.
+A capability gate exists only for a recent bisq2 API feature that some node passing the API version
+check may lack. On Bisq Connect the feature set comes from the trusted node's connect handshake
+(`GET /info`) through `BackendCapabilitiesService`; a feature the node does not advertise is
+unsupported (fail closed). On the node app every `Feature` is supported by construction, since it
+runs the core in-process.
 
-On Bisq Connect the capability set comes from the trusted node's connect handshake (`GET /info`) and
-is published as soon as the handshake lands; consumers still collect the flow rather than snapshot it.
-Nodes that predate `/info` are read through the `/config/capabilities` manifest, and nodes with neither
-fall back to `Feature.LEGACY_BASELINE_KEYS`.
+A gate lives in exactly two places:
 
-A dedicated availability service is the escalation, warranted only when the feature composes
-MORE than the capability check — a staged-rollout constant, a dev feature-flag override — or
-must answer "which parts of me exist right now" for more than one presenter (screen + chrome
-such as a top-bar icon). Then that answer lives in a domain-level service under
-`shared/domain/.../service/<feature>/`, not in any presenter or `UiState`:
+- **The UI entry point** hides the feature, collecting `capabilities` rather than reading it once.
+- **The facade's `activate()`** subscribes only after `capabilities.first { it.isSupported(Feature.X) }`.
+  On Bisq Connect facades activate while the handshake is still in flight, so a one-off read would
+  latch "unsupported" for the session. On a node that never advertises the feature this never
+  resumes, which is the intended "subscribe to nothing" (`serviceScope` is cancelled on deactivate).
 
-- Composes `(shipped ∪ devOverride) ∩ backend capabilities`, where the capability check goes
-  through `BackendCapabilitiesService` and **fails closed** — the dev override never bypasses it.
-  On the node app the capability filter passes by construction (the node reports the full
-  `Feature` set since it runs the core in-process), so node visibility depends only on shipped
-  features and the dev override — no per-app fork needed.
-- Exposes a reactive `StateFlow` computed on a process-lifetime scope (`stateIn(Eagerly)`),
-  because presenters are view-bound and the answer is needed between screens.
-- Screen-local state (e.g. which tab is selected) stays in the presenter's `UiState`; only the
-  shared, app-lifetime parts belong here.
+Gateways, mappers, repositories and presenters below those two places stay unaware of capabilities.
 
-Current instance: `CommunityHubService`. If a second composite appears (e.g. MuSig-on-Connect
-gating), extract the shared core then — not before.
+Gates are temporary. Each `Feature` entry carries `baselineSince`, the first bisq2 api version where
+every node has the feature. `FeatureBaselineTest` fails once the `bisq-api` minimum in
+`gradle/libs.versions.toml` reaches it, so the PR bumping `bisq-api` deletes the entry and its gates.
 
-One case sits between the two, and it is not an escalation: a facade that has to gate its **own**
-activation on the capability already holds the answer, so it exposes it
-(`PrivateChatServiceFacade.isSupported`, the same capability `ClientPrivateChatServiceFacade.activate`
-awaits before it subscribes) and presenters observe the facade. Reading `BackendCapabilitiesService` in the presenter as well would
-copy an answer that already exists and let the two drift. It also keeps the client/node difference
-in the one place that has it: the node facade returns `flowOf(true)`, the client one maps the
-capability. No new type either way — the facade is one the presenter already depends on.
+A dedicated availability service is warranted only when the answer is needed by more than one
+presenter (screen + chrome such as a top-bar icon). It lives in a domain-level service under
+`shared/domain/.../service/<feature>/`, exposes a reactive `StateFlow` computed on a process-lifetime
+scope, and checks capabilities through `BackendCapabilitiesService`, failing closed. Current
+instance: `CommunityHubService` (which segments are live); none of its segments needs a gate today.
+Screen-local state (e.g. which tab is selected) stays in the presenter's `UiState`.
 
 ---
 

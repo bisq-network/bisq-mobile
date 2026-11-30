@@ -66,10 +66,6 @@ fun PublicChatThreadContent(
 
     Column(modifier = modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         when {
-            // Terminal, not a slow load: an older node exposes none of the endpoints, so there is
-            // nothing to wait for.
-            !uiState.isSupported -> CenteredHint("mobile.community.chat.notAvailable".i18n())
-
             uiState.isLoading -> Box(modifier = Modifier.weight(1f)) { LoadingState() }
 
             // Same contract as the private and trade threads: suppress the list until the read count

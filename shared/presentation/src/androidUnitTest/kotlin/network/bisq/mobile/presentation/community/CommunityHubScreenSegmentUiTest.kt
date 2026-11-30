@@ -76,15 +76,7 @@ class CommunityHubScreenSegmentUiTest : PresentationInjectComposeUiTestBase() {
                 factory {
                     CommunityHubPresenter(
                         mainPresenter,
-                        testCommunityHubService(
-                            enabled = setOf(CommunitySegment.DISCUSSIONS, CommunitySegment.MESSAGES, CommunitySegment.CONTACTS),
-                            // Both segments have to be live for this class to say anything about
-                            // segment bodies, and the fixture's default requirements come from
-                            // production — so the day DISCUSSIONS declares one, every test here
-                            // would go red on the capability gate instead.
-                            requiredFeatures = emptyMap(),
-                            dispatcher = UnconfinedTestDispatcher(testDispatcher.scheduler),
-                        ),
+                        testCommunityHubService(enabled = setOf(CommunitySegment.DISCUSSIONS, CommunitySegment.MESSAGES, CommunitySegment.CONTACTS)),
                     )
                 }
                 factory { ContactsPresenter(mainPresenter, contactsServiceFacade, userProfileServiceFacade) }
@@ -117,7 +109,6 @@ class CommunityHubScreenSegmentUiTest : PresentationInjectComposeUiTestBase() {
         every { contactsServiceFacade.isLoaded } returns MutableStateFlow(true)
 
         every { publicChatServiceFacade.channels } returns channels
-        every { publicChatServiceFacade.isSupported } returns flowOf(true)
 
         privateChatServiceFacade = mockk(relaxed = true)
         val dmChannel =

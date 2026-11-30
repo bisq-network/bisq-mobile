@@ -14,11 +14,9 @@ import bisq.user.identity.UserIdentityService
 import bisq.user.profile.UserProfile
 import bisq.user.profile.UserProfileService
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.withContext
@@ -71,8 +69,6 @@ class NodePrivateChatServiceFacade(
     private val userProfileService: UserProfileService by lazy { applicationService.userService.get().userProfileService }
     private val userIdentityService: UserIdentityService by lazy { applicationService.userService.get().userIdentityService }
     private val bannedUserService: BannedUserService by lazy { applicationService.userService.get().bannedUserService }
-
-    override val isSupported: Flow<Boolean> = flowOf(true)
 
     private val _channels = MutableStateFlow<List<TwoPartyPrivateChatChannel>>(emptyList())
     override val channels: StateFlow<List<TwoPartyPrivateChatChannel>> = _channels.asStateFlow()
