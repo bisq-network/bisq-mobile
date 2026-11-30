@@ -20,7 +20,7 @@ import network.bisq.mobile.data.replicated.user.profile.UserProfileVO
  *   formatting happens once, upstream of the UI.
  *
  * @param id the contact list entry's own identifier (not necessarily the same as
- *   [peerProfile]'s profile id) — passed back verbatim via `onContactClick`.
+ *   [peerProfile]'s profile id) — passed back verbatim in `ContactsUiAction`.
  */
 data class ContactListItemUiState(
     val id: String,
@@ -39,4 +39,8 @@ data class ContactsListUiState(
     val contacts: List<ContactListItemUiState> = emptyList(),
     /** True until the first facade emission — renders [LoadingState], not the empty state. */
     val isLoading: Boolean = false,
+    /** The contact awaiting removal confirmation; non-null shows the dialog. */
+    val pendingRemoval: ContactListItemUiState? = null,
+    /** True while the confirmed removal of [pendingRemoval] is in flight (a node call on Connect). */
+    val isRemoving: Boolean = false,
 )

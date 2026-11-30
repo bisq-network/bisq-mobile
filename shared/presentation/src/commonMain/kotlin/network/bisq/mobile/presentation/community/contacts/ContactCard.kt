@@ -1,6 +1,8 @@
 package network.bisq.mobile.presentation.community.contacts
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +18,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import network.bisq.mobile.data.replicated.user.contact_list.ContactReasonEnum
@@ -31,6 +36,7 @@ import network.bisq.mobile.presentation.common.ui.components.atoms.BisqProgressB
 import network.bisq.mobile.presentation.common.ui.components.atoms.BisqText
 import network.bisq.mobile.presentation.common.ui.components.atoms.debouncedClickable
 import network.bisq.mobile.presentation.common.ui.components.atoms.layout.BisqGap
+import network.bisq.mobile.presentation.common.ui.components.atoms.rememberDebouncedClick
 import network.bisq.mobile.presentation.common.ui.components.molecules.UserProfileIcon
 import network.bisq.mobile.presentation.common.ui.theme.BisqTheme
 import network.bisq.mobile.presentation.common.ui.theme.BisqUIConstants
@@ -47,6 +53,10 @@ import kotlin.math.roundToInt
  *
  * The whole card is the tap target (`onClick`) — Peer Profile navigation is wired by the
  * caller; this composable only exposes the callback.
+ *
+ * [onRemoveRequest], when set, makes a long-press a shortcut to removal (the caller confirms it).
+ * The same request is exposed as a screen-reader custom action, so the shortcut is not
+ * gesture-only. When null the card keeps a plain debounced click.
  */
 @Composable
 fun ContactCard(
@@ -54,12 +64,13 @@ fun ContactCard(
     userProfileIconProvider: suspend (UserProfileVO) -> PlatformImage,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onRemoveRequest: (() -> Unit)? = null,
 ) {
     BisqCard(
         modifier =
             modifier
                 .fillMaxWidth()
-                .debouncedClickable(role = Role.Button, onClick = onClick),
+                .contactCardClickable(onClick = onClick, onRemoveRequest = onRemoveRequest),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -116,6 +127,30 @@ fun ContactCard(
             }
         }
     }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Modifier.contactCardClickable(
+    onClick: () -> Unit,
+    onRemoveRequest: (() -> Unit)?,
+): Modifier {
+    if (onRemoveRequest == null) return debouncedClickable(role = Role.Button, onClick = onClick)
+    val removeLabel = "mobile.community.contacts.remove.a11yAction".i18n()
+    return semantics {
+        customActions =
+            listOf(
+                CustomAccessibilityAction(removeLabel) {
+                    onRemoveRequest()
+                    true
+                },
+            )
+    }.combinedClickable(
+        role = Role.Button,
+        onClick = rememberDebouncedClick(onClick = onClick),
+        onLongClick = onRemoveRequest,
+        onLongClickLabel = removeLabel,
+    )
 }
 
 /**

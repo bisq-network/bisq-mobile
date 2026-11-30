@@ -188,8 +188,9 @@ class PeerProfilePresenter(
      *
      * The failure copy does not claim the contact is unchanged: on Connect a timed-out call may still
      * have been applied by the node. The list renders from [ContactsServiceFacade.contacts], so an
-     * entry the node did remove disappears on its own. A `false` result (already gone) is the state
-     * the user asked for, so it is reported as success but not tracked.
+     * entry the node did remove disappears on its own. A `false` result means nothing changed (already
+     * gone, or a demo-mode no-op that the facade has already explained), so it is neither tracked nor
+     * announced; the list flow already shows the real state.
      */
     private fun onConfirmRemoveContact() {
         val id = profileId ?: return
@@ -198,7 +199,8 @@ class PeerProfilePresenter(
             _uiState.update { it.copy(showRemoveContactDialog = false) }
             result
                 .onSuccess { changed ->
-                    if (changed) analyticsService.track(AnalyticsEvent.Contact.Removed)
+                    if (!changed) return@onSuccess
+                    analyticsService.track(AnalyticsEvent.Contact.Removed)
                     showSnackbar("mobile.community.contacts.remove.success".i18n())
                     if (_uiState.value.isNotFound) navigateBack()
                 }.onFailure {

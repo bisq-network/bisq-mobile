@@ -1088,6 +1088,29 @@ class PeerProfilePresenterTest : PresentationKoinTestBase() {
         }
 
     @Test
+    fun `a removal that changed nothing is neither announced nor navigates`() =
+        runTest {
+            // false = already gone, or the Connect demo-mode no-op that the facade explains itself.
+            coEvery { userProfileServiceFacade.findUserProfile(PEER_ID) } returns null
+            val contactsFacade =
+                mockk<ContactsServiceFacade>(relaxed = true) {
+                    every { isLoaded } returns MutableStateFlow(true)
+                    every { contacts } returns MutableStateFlow(listOf(contactEntry()))
+                    coEvery { removeContact(any()) } returns Result.success(false)
+                }
+            val presenter = presenterWithContact(contactsFacade)
+
+            presenter.onAction(PeerProfileUiAction.OnRemoveContactClick)
+            presenter.onAction(PeerProfileUiAction.OnConfirmRemoveContact)
+            advanceUntilIdle()
+
+            verify(exactly = 0) { analyticsService.track(AnalyticsEvent.Contact.Removed) }
+            verify(exactly = 0) { globalUiManager.showSnackbar(any(), any(), any(), any()) }
+            verify(exactly = 0) { navigationManager.navigateBack(any()) }
+            assertFalse(presenter.uiState.value.showRemoveContactDialog)
+        }
+
+    @Test
     fun `when the contact list has not loaded then the not-found state does not claim a contact`() =
         runTest {
             coEvery { userProfileServiceFacade.findUserProfile(PEER_ID) } returns null

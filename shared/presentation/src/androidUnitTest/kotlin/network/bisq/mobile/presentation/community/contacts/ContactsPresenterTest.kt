@@ -1,6 +1,7 @@
 package network.bisq.mobile.presentation.community.contacts
 
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -12,11 +13,16 @@ import network.bisq.mobile.data.replicated.user.profile.UserProfileVOExtension.i
 import network.bisq.mobile.data.replicated.user.profile.createMockUserProfile
 import network.bisq.mobile.data.service.contacts.ContactsServiceFacade
 import network.bisq.mobile.data.service.user_profile.UserProfileServiceFacade
+import network.bisq.mobile.i18n.I18nSupport
+import network.bisq.mobile.i18n.i18n
+import network.bisq.mobile.presentation.common.ui.components.organisms.SnackbarType
 import network.bisq.mobile.presentation.main.MainPresenter
 import network.bisq.mobile.test.presentation.coroutines.PresentationKoinTestBase
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ContactsPresenterTest : PresentationKoinTestBase() {
@@ -24,6 +30,8 @@ class ContactsPresenterTest : PresentationKoinTestBase() {
     private lateinit var facade: FakeContactsServiceFacade
 
     override fun onKoinReady() {
+        // The snackbar assertions compare resolved text, so the bundle has to be loaded.
+        I18nSupport.initialize("en")
         mainPresenter = mockk(relaxed = true)
         facade = FakeContactsServiceFacade()
     }
@@ -40,7 +48,14 @@ class ContactsPresenterTest : PresentationKoinTestBase() {
             reason: ContactReasonEnum,
         ): Result<Boolean> = Result.success(true)
 
-        override suspend fun removeContact(userProfileId: String): Result<Boolean> = Result.success(true)
+        var removeResult: Result<Boolean> = Result.success(true)
+        val removedIds = mutableListOf<String>()
+
+        override suspend fun removeContact(userProfileId: String): Result<Boolean> {
+            removedIds += userProfileId
+            if (removeResult.getOrNull() == true) backing.value = backing.value.filterNot { it.userProfile.id == userProfileId }
+            return removeResult
+        }
 
         override suspend fun updateContact(
             userProfileId: String,
@@ -160,6 +175,98 @@ class ContactsPresenterTest : PresentationKoinTestBase() {
 
             assertEquals(false, presenter.uiState.value.isLoading)
             assertEquals(0, presenter.uiState.value.contacts.size)
+        }
+
+    // -----------------------------------------------------------------------------------------
+    // Long-press removal
+    // -----------------------------------------------------------------------------------------
+
+    @Test
+    fun `long-press asks to confirm and only confirm removes`() =
+        runTest {
+            facade.backing.value = listOf(entry("Alice"), entry("Bob"))
+            facade.backingLoaded.value = true
+            val presenter = attachedPresenter()
+            advanceUntilIdle()
+
+            presenter.onAction(ContactsUiAction.OnContactLongClick("Alice"))
+            assertEquals(
+                "Alice",
+                presenter.uiState.value.pendingRemoval
+                    ?.id,
+            )
+            assertTrue(facade.removedIds.isEmpty())
+
+            presenter.onAction(ContactsUiAction.OnDismissRemoveDialog)
+            assertNull(presenter.uiState.value.pendingRemoval)
+            assertTrue(facade.removedIds.isEmpty())
+
+            presenter.onAction(ContactsUiAction.OnContactLongClick("Alice"))
+            presenter.onAction(ContactsUiAction.OnConfirmRemove)
+            advanceUntilIdle()
+
+            assertEquals(listOf("Alice"), facade.removedIds)
+            assertNull(presenter.uiState.value.pendingRemoval)
+            assertFalse(presenter.uiState.value.isRemoving)
+            assertEquals(
+                listOf("Bob"),
+                presenter.uiState.value.contacts
+                    .map { it.id },
+            )
+            verify { globalUiManager.showSnackbar("mobile.community.contacts.remove.success".i18n(), any(), any(), any()) }
+        }
+
+    @Test
+    fun `a failed removal closes the dialog, keeps the contact and reports it`() =
+        runTest {
+            facade.backing.value = listOf(entry("Alice"))
+            facade.backingLoaded.value = true
+            facade.removeResult = Result.failure(RuntimeException("node unreachable"))
+            val presenter = attachedPresenter()
+            advanceUntilIdle()
+
+            presenter.onAction(ContactsUiAction.OnContactLongClick("Alice"))
+            presenter.onAction(ContactsUiAction.OnConfirmRemove)
+            advanceUntilIdle()
+
+            assertNull(presenter.uiState.value.pendingRemoval)
+            assertFalse(presenter.uiState.value.isRemoving)
+            assertEquals(1, presenter.uiState.value.contacts.size)
+            verify {
+                globalUiManager.showSnackbar("mobile.community.contacts.remove.failed".i18n(), SnackbarType.ERROR, any(), any())
+            }
+        }
+
+    @Test
+    fun `a removal that changed nothing closes the dialog without announcing it`() =
+        runTest {
+            facade.backing.value = listOf(entry("Alice"))
+            facade.backingLoaded.value = true
+            facade.removeResult = Result.success(false)
+            val presenter = attachedPresenter()
+            advanceUntilIdle()
+
+            presenter.onAction(ContactsUiAction.OnContactLongClick("Alice"))
+            presenter.onAction(ContactsUiAction.OnConfirmRemove)
+            advanceUntilIdle()
+
+            assertNull(presenter.uiState.value.pendingRemoval)
+            verify(exactly = 0) { globalUiManager.showSnackbar(any(), any(), any(), any()) }
+        }
+
+    @Test
+    fun `a contact removed elsewhere closes its pending confirmation`() =
+        runTest {
+            facade.backing.value = listOf(entry("Alice"), entry("Bob"))
+            facade.backingLoaded.value = true
+            val presenter = attachedPresenter()
+            advanceUntilIdle()
+
+            presenter.onAction(ContactsUiAction.OnContactLongClick("Alice"))
+            facade.backing.value = listOf(entry("Bob"))
+            advanceUntilIdle()
+
+            assertNull(presenter.uiState.value.pendingRemoval)
         }
 
     @Test

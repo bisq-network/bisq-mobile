@@ -6,6 +6,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import network.bisq.mobile.data.replicated.user.contact_list.ContactListEntryVO
 import network.bisq.mobile.data.replicated.user.profile.UserProfileVO
 import network.bisq.mobile.data.replicated.user.profile.UserProfileVOExtension.id
@@ -14,7 +16,9 @@ import network.bisq.mobile.data.service.user_profile.UserProfileServiceFacade
 import network.bisq.mobile.data.utils.PlatformImage
 import network.bisq.mobile.domain.analytics.AnalyticsEvent
 import network.bisq.mobile.domain.utils.DateUtils
+import network.bisq.mobile.i18n.i18n
 import network.bisq.mobile.presentation.common.ui.base.BasePresenter
+import network.bisq.mobile.presentation.common.ui.components.organisms.SnackbarType
 import network.bisq.mobile.presentation.common.ui.navigation.NavRoute
 import network.bisq.mobile.presentation.main.MainPresenter
 
@@ -51,14 +55,64 @@ class ContactsPresenter(
         super.onViewAttached()
         contactsServiceFacade.contacts
             .combine(contactsServiceFacade.isLoaded) { entries, isLoaded ->
-                ContactsListUiState(contacts = entries.map { it.toListItem() }, isLoading = !isLoaded)
-            }.onEach { _uiState.value = it }
-            .launchIn(presenterScope)
+                entries.map { it.toListItem() } to isLoaded
+            }.onEach { (items, isLoaded) ->
+                _uiState.update { state ->
+                    state.copy(
+                        contacts = items,
+                        isLoading = !isLoaded,
+                        // An entry removed elsewhere (or by a re-pair) closes its pending dialog.
+                        pendingRemoval = state.pendingRemoval?.let { pending -> items.firstOrNull { it.id == pending.id } },
+                    )
+                }
+            }.launchIn(presenterScope)
     }
 
     fun onAction(action: ContactsUiAction) {
         when (action) {
             is ContactsUiAction.OnContactClick -> navigateTo(NavRoute.PeerProfile(action.profileId))
+
+            is ContactsUiAction.OnContactLongClick ->
+                _uiState.update { state ->
+                    if (state.isRemoving) state else state.copy(pendingRemoval = state.contacts.firstOrNull { it.id == action.profileId })
+                }
+
+            ContactsUiAction.OnConfirmRemove -> onConfirmRemove()
+
+            ContactsUiAction.OnDismissRemoveDialog ->
+                _uiState.update { if (it.isRemoving) it else it.copy(pendingRemoval = null) }
+        }
+    }
+
+    /**
+     * Same contract as the Peer Profile removal: a `false` result means nothing changed (already
+     * gone, or a demo-mode no-op the facade has already explained), so it is neither tracked nor
+     * announced; the failure copy does not claim
+     * the contact is unchanged, because on Connect a timed-out call may still have been applied by
+     * the node. The list renders from [ContactsServiceFacade.contacts], so it settles on its own.
+     */
+    private fun onConfirmRemove() {
+        val pending = _uiState.value.pendingRemoval ?: return
+        if (_uiState.value.isRemoving) return
+        _uiState.update { it.copy(isRemoving = true) }
+        presenterScope.launch {
+            // finally: a scope cancelled mid-call (view detached) must not leave the dialog locked.
+            val result =
+                try {
+                    contactsServiceFacade.removeContact(pending.id)
+                } finally {
+                    _uiState.update { it.copy(pendingRemoval = null, isRemoving = false) }
+                }
+            result
+                .onSuccess { changed ->
+                    if (!changed) return@onSuccess
+                    analyticsService.track(AnalyticsEvent.Contact.Removed)
+                    showSnackbar("mobile.community.contacts.remove.success".i18n())
+                }.onFailure {
+                    log.e(it) { "Contact remove failed" }
+                    analyticsService.track(AnalyticsEvent.Contact.ActionFailed(AnalyticsEvent.Contact.FailedAction.REMOVE))
+                    showSnackbar("mobile.community.contacts.remove.failed".i18n(), type = SnackbarType.ERROR)
+                }
         }
     }
 
@@ -77,4 +131,13 @@ sealed interface ContactsUiAction {
     data class OnContactClick(
         val profileId: String,
     ) : ContactsUiAction
+
+    /** Long-press or the screen-reader action on a card: asks to confirm its removal. */
+    data class OnContactLongClick(
+        val profileId: String,
+    ) : ContactsUiAction
+
+    data object OnConfirmRemove : ContactsUiAction
+
+    data object OnDismissRemoveDialog : ContactsUiAction
 }
