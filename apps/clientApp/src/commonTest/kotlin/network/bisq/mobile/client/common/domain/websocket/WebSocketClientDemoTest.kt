@@ -4,11 +4,13 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
+import network.bisq.mobile.client.common.domain.service.chat.public_chat.CommonPublicChatChannelDto
 import network.bisq.mobile.client.common.domain.service.trades.AccountDataBannedResponse
 import network.bisq.mobile.client.common.domain.websocket.messages.WebSocketRestApiRequest
 import network.bisq.mobile.client.common.domain.websocket.messages.WebSocketRestApiResponse
 import network.bisq.mobile.client.common.domain.websocket.subscription.Topic
 import network.bisq.mobile.client.common.domain.websocket.subscription.WebSocketEventObserver
+import network.bisq.mobile.data.replicated.chat.ChatChannelDomainEnum
 import network.bisq.mobile.data.replicated.common.currency.marketListDemoObj
 import network.bisq.mobile.data.replicated.offer.price.spec.FixPriceSpecVO
 import network.bisq.mobile.data.replicated.presentation.offerbook.OfferItemPresentationDto
@@ -402,6 +404,34 @@ class WebSocketClientDemoTest {
             assertNotNull(event)
             assertEquals(Topic.TRADE_PROPERTIES, event.topic)
             assertEquals("[]", event.deferredPayload)
+        }
+
+    /** Each Community screen waits for its first snapshot, so a missing one leaves it on its spinner. */
+    @Test
+    fun `subscribe returns empty snapshots for the community topics`() =
+        runTest {
+            listOf(
+                Topic.PUBLIC_CHAT_MESSAGES,
+                Topic.PUBLIC_CHAT_REACTIONS,
+                Topic.PRIVATE_CHAT_CHANNELS,
+                Topic.PRIVATE_CHAT_MESSAGES,
+                Topic.PRIVATE_CHAT_REACTIONS,
+                Topic.CONTACTS,
+            ).forEach { topic ->
+                val event = demoClient.subscribe(topic, null, WebSocketEventObserver()).webSocketEvent.first()
+                assertNotNull(event, "no snapshot for $topic")
+                assertEquals("[]", event.deferredPayload, "unexpected snapshot for $topic")
+            }
+        }
+
+    /** Public chat waits for the channel of its domain, so both channels have to be in the snapshot. */
+    @Test
+    fun `subscribe returns the discussion and support channels for PUBLIC_CHAT_CHANNELS`() =
+        runTest {
+            val event = demoClient.subscribe(Topic.PUBLIC_CHAT_CHANNELS, null, WebSocketEventObserver()).webSocketEvent.first()
+            assertNotNull(event)
+            val channels = Json.decodeFromString<List<CommonPublicChatChannelDto>>(event.deferredPayload!!)
+            assertEquals(setOf(ChatChannelDomainEnum.DISCUSSION, ChatChannelDomainEnum.SUPPORT), channels.map { it.chatChannelDomain }.toSet())
         }
 
     @Test

@@ -25,7 +25,8 @@ import network.bisq.mobile.domain.utils.resultCatching
  * Static config (trade-amount limits + the supported features) changes only with the trusted node's
  * version, so we cache it on disk keyed by (node host, node version) and follow a
  * stale-while-revalidate flow on [activate]:
- *  1. surface the cached values immediately for fast render;
+ *  1. surface the cached trade-amount limits immediately for fast render (features stay empty: they
+ *     fail closed until the handshake confirms them);
  *  2. wait for the connect handshake ([WebSocketClientService.nodeInfo]), which carries the node's
  *     version and features; the features are published right away;
  *  3. if the version and the features match the cache we skip the limits fetch;
@@ -97,10 +98,8 @@ class ClientConfigServiceFacade(
             resultCatching { configCacheRepository.clear() }
         }
         // Stale-while-revalidate: show the current node's last good values instantly.
-        validCached?.let {
-            _tradeAmountLimits.value = it.tradeAmountLimits
-            _supportedFeatures.value = it.supportedFeatures
-        }
+        // Features are not served from the cache: they fail closed until this node's handshake confirms them.
+        validCached?.let { _tradeAmountLimits.value = it.tradeAmountLimits }
 
         // Suspends until the current client has connected; the cached values (or defaults) stay in place
         // meanwhile. A re-pair cancels the wait through collectLatest.

@@ -83,9 +83,14 @@ every node has the feature. `FeatureBaselineTest` fails once the `bisq-api` mini
 
 A dedicated availability service is warranted only when the answer is needed by more than one
 presenter (screen + chrome such as a top-bar icon). It lives in a domain-level service under
-`shared/domain/.../service/<feature>/`, exposes a reactive `StateFlow` computed on a process-lifetime
-scope, and checks capabilities through `BackendCapabilitiesService`, failing closed. Current
-instance: `CommunityHubService` (which segments are live); none of its segments needs a gate today.
+`shared/domain/.../service/<feature>/` and exposes a reactive `StateFlow` computed on a
+process-lifetime scope. When part of the answer depends on a gated feature, the service checks it
+through `BackendCapabilitiesService` and fails closed.
+
+Current instance: `CommunityHubService`, which answers which segments are live. It has no capability
+gate today, since every segment is served by every supported node. A segment that comes to depend on
+a gated feature filters `liveSegments` there.
+
 Screen-local state (e.g. which tab is selected) stays in the presenter's `UiState`.
 
 ---

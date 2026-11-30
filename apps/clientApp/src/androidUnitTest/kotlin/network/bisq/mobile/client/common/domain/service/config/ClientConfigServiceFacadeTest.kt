@@ -215,6 +215,20 @@ class ClientConfigServiceFacadeTest : ClientKoinIntegrationTestBase() {
             coVerify(exactly = 0) { configApiGateway.getTradeAmountLimits() }
         }
 
+    /** Capabilities fail closed: a cache from an earlier session never stands in for this node's handshake. */
+    @Test
+    fun `pending handshake does not expose cached features`() =
+        runTest {
+            cacheRepository.set(ConfigCacheEntry(hostHash, version, fetched, advertised))
+            nodeInfo.value = null
+
+            facade.activate()
+            advanceUntilIdle()
+
+            assertEquals(fetched, facade.tradeAmountLimits.value)
+            assertEquals(emptySet(), facade.supportedFeatures.value)
+        }
+
     @Test
     fun `pending handshake with no cache stays on the bundled default`() =
         runTest {

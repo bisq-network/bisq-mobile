@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.Json
+import network.bisq.mobile.client.common.domain.service.chat.public_chat.CommonPublicChatChannelDto
 import network.bisq.mobile.client.common.domain.service.chat.trade.BisqEasyOpenTradeMessageDto
 import network.bisq.mobile.client.common.domain.service.trades.AccountDataBannedResponse
 import network.bisq.mobile.client.common.domain.service.trades.BisqEasyOpenTradeChannelDto
@@ -23,6 +24,7 @@ import network.bisq.mobile.client.payment_accounts.data.model.fiat.user_defined.
 import network.bisq.mobile.client.payment_accounts.data.model.fiat.zelle.ZelleAccountDto
 import network.bisq.mobile.client.payment_accounts.data.model.fiat.zelle.ZelleAccountPayloadDto
 import network.bisq.mobile.data.model.trade.ClosedTradeListItemDto
+import network.bisq.mobile.data.replicated.chat.ChatChannelDomainEnum
 import network.bisq.mobile.data.replicated.chat.ChatMessageTypeEnum
 import network.bisq.mobile.data.replicated.common.currency.MarketVO
 import network.bisq.mobile.data.replicated.common.currency.marketListDemoObj
@@ -239,12 +241,28 @@ class WebSocketClientDemo(
             // consumer's collect() loop is satisfied.
             Topic.TRADE_PROPERTIES -> "[]"
             Topic.TRADE_CHAT_MESSAGES -> json.encodeToString(FakeSubscriptionData.chatMessages)
+            // Community: the two public channels without messages, and no private chats or contacts.
+            // Each screen waits for its first snapshot, so without one it would stay on its spinner.
+            Topic.PUBLIC_CHAT_CHANNELS -> json.encodeToString(FakeSubscriptionData.publicChatChannels)
+            Topic.PUBLIC_CHAT_MESSAGES,
+            Topic.PUBLIC_CHAT_REACTIONS,
+            Topic.PRIVATE_CHAT_CHANNELS,
+            Topic.PRIVATE_CHAT_MESSAGES,
+            Topic.PRIVATE_CHAT_REACTIONS,
+            Topic.CONTACTS,
+            -> "[]"
             else -> null // Default empty response
         }
 }
 
 // Example fake data
 object FakeSubscriptionData {
+    val publicChatChannels: List<CommonPublicChatChannelDto> =
+        listOf(
+            CommonPublicChatChannelDto("discussion.bisq", ChatChannelDomainEnum.DISCUSSION, "", "", unreadCount = 0),
+            CommonPublicChatChannelDto("support.support", ChatChannelDomainEnum.SUPPORT, "", "", unreadCount = 0),
+        )
+
     // Plausible BTC prices per quote currency. Values are minor-unit-scaled (×100 for
     // 2-decimal currencies). These don't have to be perfectly accurate — they're
     // displayed via the formatting code at runtime, but they should "look right" for
