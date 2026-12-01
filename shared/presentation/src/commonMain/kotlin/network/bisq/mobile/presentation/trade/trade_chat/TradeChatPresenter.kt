@@ -24,7 +24,7 @@ import network.bisq.mobile.data.replicated.user.profile.UserProfileVOExtension.i
 import network.bisq.mobile.data.service.chat.trade.TradeChatMessagesServiceFacade
 import network.bisq.mobile.data.service.message_delivery.MessageDeliveryServiceFacade
 import network.bisq.mobile.data.service.trades.TradesServiceFacade
-import network.bisq.mobile.data.service.trades.selectOpenTradeWhenSynced
+import network.bisq.mobile.data.service.trades.awaitOpenTrade
 import network.bisq.mobile.data.service.user_profile.UserProfileServiceFacade
 import network.bisq.mobile.data.utils.PlatformImage
 import network.bisq.mobile.domain.repository.SettingsRepository
@@ -83,7 +83,9 @@ class TradeChatPresenter(
                 launch { observeSettings() }
                 launch { observeMyProfiles() }
 
-                val currentTrade = tradesServiceFacade.selectOpenTradeWhenSynced(tradeId)
+                // Read-only: the chat acts on its own route's trade, so it has no reason to move the
+                // shared selection under the other screens.
+                val currentTrade = tradesServiceFacade.awaitOpenTrade(tradeId)
                 if (currentTrade == null) {
                     log.w { "TradeChatPresenter.initialize could not resolve trade ${tradeId.take(8)}: absent from the synced open trades, or the sync failed - skipping flow collection" }
                     _uiState.update { it.copy(selectedTrade = null, isLoading = false, isTradeNotFound = true) }
@@ -282,6 +284,7 @@ class TradeChatPresenter(
     private fun sendChatMessage(text: String) {
         val finalText = text.trim()
         if (finalText.isEmpty()) return
+        val tradeId = shownTradeId() ?: return
 
         val citation =
             _uiState.value.quotedMessage?.let { quotedMessage ->
@@ -295,12 +298,18 @@ class TradeChatPresenter(
             }
         guardedSuspendAction(_isSendChatMessageEnabled, "sendChatMessage") {
             tradeChatMessagesServiceFacade
-                .sendChatMessage(finalText, citation)
+                .sendChatMessage(tradeId, finalText, citation)
                 .onSuccess {
                     _uiState.update { it.copy(quotedMessage = null) }
                 }
         }
     }
+
+    /**
+     * The trade this chat shows, read when the user acts so the action is bound to it before any
+     * suspension. Null until the route's trade resolved: there is nothing to act on yet.
+     */
+    private fun shownTradeId(): String? = _uiState.value.selectedTrade?.tradeId
 
     suspend fun getUserName(peerProfileId: String): String = userProfileServiceFacade.findUserProfile(peerProfileId)?.userName ?: "data.na".i18n()
 
@@ -308,8 +317,9 @@ class TradeChatPresenter(
         message: BisqEasyOpenTradeMessage,
         reaction: ReactionEnum,
     ) {
+        val tradeId = shownTradeId() ?: return
         presenterScope.launch {
-            tradeChatMessagesServiceFacade.addChatMessageReaction(message.id, reaction)
+            tradeChatMessagesServiceFacade.addChatMessageReaction(tradeId, message.id, reaction)
         }
     }
 
@@ -317,8 +327,9 @@ class TradeChatPresenter(
         message: BisqEasyOpenTradeMessage,
         reaction: BisqEasyOpenTradeMessageReaction,
     ) {
+        val tradeId = shownTradeId() ?: return
         presenterScope.launch {
-            tradeChatMessagesServiceFacade.removeChatMessageReaction(message.id, reaction)
+            tradeChatMessagesServiceFacade.removeChatMessageReaction(tradeId, message.id, reaction)
         }
     }
 
@@ -382,7 +393,7 @@ class TradeChatPresenter(
     }
 
     private fun onUpdateReadCount(newValue: Int) {
-        val tradeId = _uiState.value.selectedTrade?.tradeId ?: return
+        val tradeId = shownTradeId() ?: return
 
         presenterScope.launch {
             withContext(Dispatchers.IO) {

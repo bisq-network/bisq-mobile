@@ -8,7 +8,9 @@ import io.mockk.spyk
 import io.mockk.verify
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import network.bisq.mobile.data.model.Settings
@@ -16,6 +18,8 @@ import network.bisq.mobile.data.model.TradeReadStateMap
 import network.bisq.mobile.data.replicated.chat.bisq_easy.open_trades.BisqEasyOpenTradeChannel
 import network.bisq.mobile.data.replicated.chat.bisq_easy.open_trades.BisqEasyOpenTradeMessage
 import network.bisq.mobile.data.replicated.chat.bisq_easy.open_trades.createMockBisqEasyOpenTradeMessage
+import network.bisq.mobile.data.replicated.chat.reactions.BisqEasyOpenTradeMessageReaction
+import network.bisq.mobile.data.replicated.chat.reactions.ReactionEnum
 import network.bisq.mobile.data.replicated.presentation.open_trades.TradeItemPresentationModel
 import network.bisq.mobile.data.replicated.user.identity.UserIdentityVO
 import network.bisq.mobile.data.replicated.user.profile.UserProfileVO
@@ -60,7 +64,6 @@ class TradeChatPresenterTest : PresentationKoinTestBase() {
     }
 
     override fun onKoinReady() {
-        every { tradesServiceFacade.selectedTrade } returns MutableStateFlow(null)
         every { tradesServiceFacade.openTradesSynced } returns MutableStateFlow(true)
         every { tradesServiceFacade.openTradesSyncFailed } returns MutableStateFlow(false)
         every { tradeChatMessagesServiceFacade.chatMessagesSynced } returns chatMessagesSynced
@@ -86,8 +89,9 @@ class TradeChatPresenterTest : PresentationKoinTestBase() {
     @Test
     fun `rapid double-tap on sendChatMessage triggers send only once`() =
         runTest {
-            coEvery { tradeChatMessagesServiceFacade.sendChatMessage(any(), any()) } coAnswers {
-                kotlinx.coroutines.delay(Long.MAX_VALUE)
+            openChatOnTrade()
+            coEvery { tradeChatMessagesServiceFacade.sendChatMessage(any(), any(), any()) } coAnswers {
+                delay(Long.MAX_VALUE)
                 Result.success(Unit)
             }
 
@@ -95,25 +99,66 @@ class TradeChatPresenterTest : PresentationKoinTestBase() {
             presenter.onAction(TradeChatUiAction.OnSendMessage("hello"))
             advanceUntilIdle()
 
-            coVerify { tradeChatMessagesServiceFacade.sendChatMessage("hello", null) }
+            coVerify(exactly = 1) { tradeChatMessagesServiceFacade.sendChatMessage("tid", "hello", null) }
             assertFalse(presenter.isSendChatMessageEnabled.value)
         }
 
     @Test
     fun `sendChatMessage success clears quoted message`() =
         runTest {
+            openChatOnTrade()
             val quoted = mockk<BisqEasyOpenTradeMessage>(relaxed = true)
             every { quoted.text } returns "quoted"
             every { quoted.id } returns "q1"
             every { quoted.senderUserProfileId } returns "sender"
             presenter.onAction(TradeChatUiAction.OnReply(quoted))
-            coEvery { tradeChatMessagesServiceFacade.sendChatMessage(any(), any()) } returns
+            coEvery { tradeChatMessagesServiceFacade.sendChatMessage(any(), any(), any()) } returns
                 Result.success(Unit)
 
             presenter.onAction(TradeChatUiAction.OnSendMessage("hello"))
             advanceUntilIdle()
 
             assertNull(presenter.uiState.value.quotedMessage)
+        }
+
+    @Test
+    fun `reactions are made on the chat's trade`() =
+        runTest {
+            openChatOnTrade()
+            val message = mockk<BisqEasyOpenTradeMessage>(relaxed = true) { every { id } returns "m1" }
+            val reaction = mockk<BisqEasyOpenTradeMessageReaction>(relaxed = true)
+
+            presenter.onAction(TradeChatUiAction.OnAddReaction(message, ReactionEnum.THUMBS_UP))
+            presenter.onAction(TradeChatUiAction.OnRemoveReaction(message, reaction))
+            advanceUntilIdle()
+
+            coVerify(exactly = 1) { tradeChatMessagesServiceFacade.addChatMessageReaction("tid", "m1", ReactionEnum.THUMBS_UP) }
+            coVerify(exactly = 1) { tradeChatMessagesServiceFacade.removeChatMessageReaction("tid", "m1", reaction) }
+        }
+
+    /** Until the route's trade resolves the screen has no trade to act on, and must not guess one. */
+    @Test
+    fun `nothing is sent or reacted with before the chat's trade resolves`() =
+        runTest {
+            val message = mockk<BisqEasyOpenTradeMessage>(relaxed = true)
+
+            presenter.onAction(TradeChatUiAction.OnSendMessage("hello"))
+            presenter.onAction(TradeChatUiAction.OnAddReaction(message, ReactionEnum.THUMBS_UP))
+            presenter.onAction(TradeChatUiAction.OnRemoveReaction(message, mockk(relaxed = true)))
+            advanceUntilIdle()
+
+            coVerify(exactly = 0) { tradeChatMessagesServiceFacade.sendChatMessage(any(), any(), any()) }
+            coVerify(exactly = 0) { tradeChatMessagesServiceFacade.addChatMessageReaction(any(), any(), any()) }
+            coVerify(exactly = 0) { tradeChatMessagesServiceFacade.removeChatMessageReaction(any(), any(), any()) }
+        }
+
+    /** The chat reads its trade from the route; writing the shared selection would move it under other screens. */
+    @Test
+    fun `opening the chat does not change the shared trade selection`() =
+        runTest {
+            openChatOnTrade()
+
+            verify(exactly = 0) { tradesServiceFacade.selectOpenTrade(any()) }
         }
 
     @Test
@@ -168,7 +213,6 @@ class TradeChatPresenterTest : PresentationKoinTestBase() {
     fun `loading stops when the trade is not found so the dialog is not hidden behind the spinner`() =
         runTest {
             every { tradesServiceFacade.openTradeItems } returns MutableStateFlow(emptyList())
-            every { tradesServiceFacade.selectedTrade } returns MutableStateFlow(null)
 
             presenter.initialize("tid")
             advanceUntilIdle()
@@ -367,6 +411,12 @@ class TradeChatPresenterTest : PresentationKoinTestBase() {
     }
 
     /** A trade the facade can resolve, with a channel whose messages the caller drives. */
+    private fun TestScope.openChatOnTrade() {
+        givenTradeWithMessages()
+        presenter.initialize("tid")
+        advanceUntilIdle()
+    }
+
     private fun givenTradeWithMessages(
         messages: MutableStateFlow<Set<BisqEasyOpenTradeMessage>> = MutableStateFlow(emptySet()),
         traders: Set<UserProfileVO> = emptySet(),

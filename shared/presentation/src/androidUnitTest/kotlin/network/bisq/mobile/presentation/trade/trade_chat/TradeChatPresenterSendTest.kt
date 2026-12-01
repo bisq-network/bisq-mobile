@@ -9,6 +9,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceUntilIdle
 import network.bisq.mobile.data.model.Settings
+import network.bisq.mobile.data.model.TradeReadStateMap
+import network.bisq.mobile.data.replicated.chat.bisq_easy.open_trades.BisqEasyOpenTradeChannel
+import network.bisq.mobile.data.replicated.presentation.open_trades.TradeItemPresentationModel
 import network.bisq.mobile.data.service.chat.trade.TradeChatMessagesServiceFacade
 import network.bisq.mobile.data.service.message_delivery.MessageDeliveryServiceFacade
 import network.bisq.mobile.data.service.trades.TradesServiceFacade
@@ -42,6 +45,17 @@ class TradeChatPresenterSendTest : PresentationKoinTestBase() {
 
     override fun onKoinReady() {
         every { settingsRepository.data } returns MutableStateFlow(Settings())
+        every { tradeReadStateRepository.data } returns MutableStateFlow(TradeReadStateMap())
+        every { userProfileServiceFacade.ignoredProfileIds } returns MutableStateFlow(emptySet())
+        every { userProfileServiceFacade.userProfiles } returns MutableStateFlow(emptyList())
+        val channel = mockk<BisqEasyOpenTradeChannel>(relaxed = true)
+        every { channel.chatMessages } returns MutableStateFlow(emptySet())
+        val trade = mockk<TradeItemPresentationModel>(relaxed = true)
+        every { trade.tradeId } returns TRADE_ID
+        every { trade.bisqEasyOpenTradeChannelModel } returns channel
+        every { tradesServiceFacade.openTradeItems } returns MutableStateFlow(listOf(trade))
+        every { tradesServiceFacade.openTradesSynced } returns MutableStateFlow(true)
+        every { tradesServiceFacade.openTradesSyncFailed } returns MutableStateFlow(false)
 
         presenter =
             TradeChatPresenter(
@@ -55,6 +69,7 @@ class TradeChatPresenterSendTest : PresentationKoinTestBase() {
                 messageDeliveryServiceFacade = messageDeliveryServiceFacade,
             )
         presenter.onViewAttached()
+        presenter.initialize(TRADE_ID)
     }
 
     override fun onTearDown() {
@@ -68,7 +83,9 @@ class TradeChatPresenterSendTest : PresentationKoinTestBase() {
     @Test
     fun `rapid double-tap on sendChatMessage triggers send only once`() =
         runTest {
-            coEvery { tradeChatMessagesServiceFacade.sendChatMessage(any(), any()) } coAnswers {
+            // Resolves the chat's trade, started by initialize in setup.
+            advanceUntilIdle()
+            coEvery { tradeChatMessagesServiceFacade.sendChatMessage(any(), any(), any()) } coAnswers {
                 delay(Long.MAX_VALUE)
                 Result.success(Unit)
             }
@@ -77,14 +94,16 @@ class TradeChatPresenterSendTest : PresentationKoinTestBase() {
             presenter.onAction(TradeChatUiAction.OnSendMessage("hello"))
             advanceUntilIdle()
 
-            coVerify(exactly = 1) { tradeChatMessagesServiceFacade.sendChatMessage("hello", null) }
+            coVerify(exactly = 1) { tradeChatMessagesServiceFacade.sendChatMessage(TRADE_ID, "hello", null) }
             assertFalse(presenter.isSendChatMessageEnabled.value)
         }
 
     @Test
     fun `sendChatMessage failure re-enables send button for retry`() =
         runTest {
-            coEvery { tradeChatMessagesServiceFacade.sendChatMessage(any(), any()) } returns
+            // Resolves the chat's trade, started by initialize in setup.
+            advanceUntilIdle()
+            coEvery { tradeChatMessagesServiceFacade.sendChatMessage(any(), any(), any()) } returns
                 Result.failure(RuntimeException("network error"))
 
             presenter.onAction(TradeChatUiAction.OnSendMessage("hello"))
@@ -92,4 +111,8 @@ class TradeChatPresenterSendTest : PresentationKoinTestBase() {
 
             assertTrue(presenter.isSendChatMessageEnabled.value)
         }
+
+    private companion object {
+        const val TRADE_ID = "trade-1"
+    }
 }

@@ -3,6 +3,7 @@ package network.bisq.mobile.node.common.domain.service.chat.trade
 import bisq.chat.ChatMessageType
 import bisq.chat.ChatService
 import bisq.chat.bisq_easy.open_trades.BisqEasyOpenTradeChannelService
+import bisq.chat.reactions.Reaction
 import bisq.common.observable.Pin
 import bisq.common.observable.collection.CollectionObserver
 import bisq.common.observable.collection.ObservableSet
@@ -10,6 +11,7 @@ import bisq.network.SendMessageResult
 import bisq.user.UserService
 import bisq.user.identity.UserIdentity
 import bisq.user.identity.UserIdentityService
+import bisq.user.profile.UserProfile
 import bisq.user.profile.UserProfileService
 import io.mockk.every
 import io.mockk.mockk
@@ -27,6 +29,8 @@ import network.bisq.mobile.data.replicated.chat.ChatMessageTypeEnum
 import network.bisq.mobile.data.replicated.chat.bisq_easy.open_trades.BisqEasyOpenTradeChannel
 import network.bisq.mobile.data.replicated.chat.bisq_easy.open_trades.BisqEasyOpenTradeMessage
 import network.bisq.mobile.data.replicated.chat.bisq_easy.open_trades.createMockBisqEasyOpenTradeMessage
+import network.bisq.mobile.data.replicated.chat.reactions.BisqEasyOpenTradeMessageReaction
+import network.bisq.mobile.data.replicated.chat.reactions.ReactionEnum
 import network.bisq.mobile.data.replicated.common.currency.MarketVO
 import network.bisq.mobile.data.replicated.common.monetary.PriceQuoteVOFactory
 import network.bisq.mobile.data.replicated.identity.IdentityVO
@@ -46,6 +50,7 @@ import network.bisq.mobile.data.replicated.user.profile.UserProfileVO
 import network.bisq.mobile.data.replicated.user.profile.UserProfileVOExtension.id
 import network.bisq.mobile.data.replicated.user.profile.createMockUserProfile
 import network.bisq.mobile.data.service.message_delivery.MessageDeliveryServiceFacade
+import network.bisq.mobile.data.service.trades.TradeNotFoundException
 import network.bisq.mobile.data.service.trades.TradesServiceFacade
 import network.bisq.mobile.node.common.domain.mapping.chat.toDomain
 import network.bisq.mobile.node.common.domain.service.AndroidApplicationService
@@ -55,6 +60,7 @@ import java.util.Optional
 import java.util.concurrent.CompletableFuture
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import bisq.chat.bisq_easy.open_trades.BisqEasyOpenTradeChannel as Bisq2BisqEasyOpenTradeChannel
 import bisq.chat.bisq_easy.open_trades.BisqEasyOpenTradeMessage as Bisq2BisqEasyOpenTradeMessage
@@ -64,6 +70,10 @@ import bisq.chat.reactions.BisqEasyOpenTradeMessageReaction as Bisq2BisqEasyOpen
 class NodeTradeChatMessagesServiceFacadeTest : NodeKoinIntegrationTestBase() {
     private val myUserProfile = createMockUserProfile("me")
     private val peerUserProfile = createMockUserProfile("peer")
+
+    /** The identity the trade runs with, and another of this user's profiles that happens to be selected. */
+    private val tradeBisq2Profile: UserProfile = mockk(relaxed = true)
+    private val selectedBisq2Profile: UserProfile = mockk(relaxed = true)
 
     private val channelService: BisqEasyOpenTradeChannelService = mockk(relaxed = true)
     private val userIdentityService: UserIdentityService = mockk(relaxed = true)
@@ -94,8 +104,9 @@ class NodeTradeChatMessagesServiceFacadeTest : NodeKoinIntegrationTestBase() {
             )
         every { tradesServiceFacade.openTradeItems } returns openTradeItemsFlow
 
-        val userIdentity = mockk<UserIdentity>(relaxed = true)
-        every { userIdentityService.selectedUserIdentity } returns userIdentity
+        val selectedUserIdentity = mockk<UserIdentity>(relaxed = true)
+        every { selectedUserIdentity.userProfile } returns selectedBisq2Profile
+        every { userIdentityService.selectedUserIdentity } returns selectedUserIdentity
 
         // Extension functions compile to statics on the file class, so mockkStatic on that class
         // is the equivalent of the mockkObject this used before the mappings moved out of Mappings.
@@ -177,6 +188,24 @@ class NodeTradeChatMessagesServiceFacadeTest : NodeKoinIntegrationTestBase() {
             verify(exactly = 0) { channelService.persist() }
         }
 
+    /**
+     * Open trades can belong to different profiles. A message the trade's own profile sent stays this user's
+     * message while another profile is selected; read as a peer message it would sit on the wrong side and notify.
+     */
+    @Test
+    fun `a trade's messages are mapped with the trade's own profile while another profile is selected`() =
+        runTest {
+            val replayed = createBisq2Message("text-1", ChatMessageTypeEnum.TEXT)
+            val live = createBisq2Message("text-2", ChatMessageTypeEnum.TEXT)
+
+            messageObserver.onAllAdded(listOf(replayed))
+            messageObserver.onAdded(live)
+
+            verify(exactly = 1) { replayed.toDomain(any(), tradeBisq2Profile) }
+            verify(exactly = 1) { live.toDomain(any(), tradeBisq2Profile) }
+            verify(exactly = 0) { any<Bisq2BisqEasyOpenTradeMessage>().toDomain(any(), selectedBisq2Profile) }
+        }
+
     @Test
     fun `onAdded skips TAKE_BISQ_EASY_OFFER`() =
         runTest {
@@ -238,23 +267,20 @@ class NodeTradeChatMessagesServiceFacadeTest : NodeKoinIntegrationTestBase() {
      * failure — an unconditional `Result.success` would clear the quoted message and show nothing.
      */
     @Test
-    fun `sendChatMessage fails when no trade is selected`() =
+    fun `sendChatMessage on a trade that is not open fails and sends nothing`() =
         runTest {
-            every { tradesServiceFacade.selectedTrade } returns MutableStateFlow(null)
+            val result = facade.sendChatMessage("not-open", "hello", citation = null)
 
-            val result = facade.sendChatMessage("hello", citation = null)
-
-            assertTrue(result.isFailure)
+            assertIs<TradeNotFoundException>(result.exceptionOrNull())
             verify(exactly = 0) { channelService.sendTextMessage(any(), any(), any()) }
         }
 
     @Test
-    fun `sendChatMessage fails when the selected trade has no channel`() =
+    fun `sendChatMessage fails when the trade has no channel`() =
         runTest {
-            every { tradesServiceFacade.selectedTrade } returns MutableStateFlow(openTradeItemsFlow.value.single())
             every { channelService.findChannel(CHANNEL_ID) } returns Optional.empty()
 
-            val result = facade.sendChatMessage("hello", citation = null)
+            val result = facade.sendChatMessage(TRADE_ID, "hello", citation = null)
 
             assertTrue(result.isFailure)
             verify(exactly = 0) { channelService.sendTextMessage(any(), any(), any()) }
@@ -269,12 +295,11 @@ class NodeTradeChatMessagesServiceFacadeTest : NodeKoinIntegrationTestBase() {
     @Test
     fun `sendChatMessage fails when the dispatch itself fails`() =
         runTest {
-            every { tradesServiceFacade.selectedTrade } returns MutableStateFlow(openTradeItemsFlow.value.single())
             every { channelService.findChannel(CHANNEL_ID) } returns Optional.of(mockk<Bisq2BisqEasyOpenTradeChannel>(relaxed = true))
             every { channelService.sendTextMessage(any(), any(), any()) } returns
                 CompletableFuture.failedFuture(IllegalStateException("no peer reachable"))
 
-            val result = facade.sendChatMessage("hello", citation = null)
+            val result = facade.sendChatMessage(TRADE_ID, "hello", citation = null)
 
             assertTrue(result.isFailure)
         }
@@ -282,15 +307,55 @@ class NodeTradeChatMessagesServiceFacadeTest : NodeKoinIntegrationTestBase() {
     @Test
     fun `sendChatMessage succeeds when the dispatch completes`() =
         runTest {
-            every { tradesServiceFacade.selectedTrade } returns MutableStateFlow(openTradeItemsFlow.value.single())
             every { channelService.findChannel(CHANNEL_ID) } returns Optional.of(mockk<Bisq2BisqEasyOpenTradeChannel>(relaxed = true))
             every { channelService.sendTextMessage(any(), any(), any()) } returns
                 CompletableFuture.completedFuture(mockk<SendMessageResult>(relaxed = true))
 
-            val result = facade.sendChatMessage("hello", citation = null)
+            val result = facade.sendChatMessage(TRADE_ID, "hello", citation = null)
 
             assertTrue(result.isSuccess)
         }
+
+    @Test
+    fun `a reaction goes to the message in the channel of the trade it is made on`() =
+        runTest {
+            val bisq2Message = mockk<Bisq2BisqEasyOpenTradeMessage>(relaxed = true) { every { id } returns "message-1" }
+            val bisq2Channel = bisq2ChannelHolding(bisq2Message)
+            every { channelService.findChannel(CHANNEL_ID) } returns Optional.of(bisq2Channel)
+            every { userIdentityService.findUserIdentity(any()) } returns Optional.of(mockk<UserIdentity>(relaxed = true))
+
+            assertTrue(facade.addChatMessageReaction(TRADE_ID, "message-1", ReactionEnum.THUMBS_UP).isSuccess)
+            assertEquals(Result.success(true), facade.removeChatMessageReaction(TRADE_ID, "message-1", ownReaction()))
+
+            verify(exactly = 1) { channelService.sendTextMessageReaction(bisq2Message, bisq2Channel, Reaction.THUMBS_UP, false) }
+            verify(exactly = 1) { channelService.sendTextMessageReaction(bisq2Message, bisq2Channel, Reaction.THUMBS_UP, true) }
+        }
+
+    /** A removal that cannot be sent comes back as a failed result, as the interface promises, rather than thrown. */
+    @Test
+    fun `reactions on a trade that is not open fail and send nothing`() =
+        runTest {
+            every { userIdentityService.findUserIdentity(any()) } returns Optional.of(mockk<UserIdentity>(relaxed = true))
+
+            val added = facade.addChatMessageReaction("not-open", "message-1", ReactionEnum.THUMBS_UP)
+            val removed = facade.removeChatMessageReaction("not-open", "message-1", ownReaction())
+
+            assertIs<TradeNotFoundException>(added.exceptionOrNull())
+            assertIs<TradeNotFoundException>(removed.exceptionOrNull())
+            verify(exactly = 0) { channelService.sendTextMessageReaction(any(), any(), any(), any()) }
+        }
+
+    private fun ownReaction(): BisqEasyOpenTradeMessageReaction =
+        mockk(relaxed = true) {
+            every { reactionId } returns ReactionEnum.THUMBS_UP.ordinal
+            every { senderUserProfile } returns myUserProfile
+        }
+
+    private fun bisq2ChannelHolding(message: Bisq2BisqEasyOpenTradeMessage): Bisq2BisqEasyOpenTradeChannel {
+        val messages = mockk<ObservableSet<Bisq2BisqEasyOpenTradeMessage>>()
+        every { messages.iterator() } answers { mutableListOf(message).iterator() }
+        return mockk(relaxed = true) { every { chatMessages } returns messages }
+    }
 
     private fun bindChannelObserver(channel: Bisq2BisqEasyOpenTradeChannel) {
         val observerSlot = slot<CollectionObserver<Bisq2BisqEasyOpenTradeMessage>>()
@@ -309,9 +374,12 @@ class NodeTradeChatMessagesServiceFacadeTest : NodeKoinIntegrationTestBase() {
 
     private fun mockChannel(): Bisq2BisqEasyOpenTradeChannel {
         val chatMessages = mockk<ObservableSet<Bisq2BisqEasyOpenTradeMessage>>()
+        val tradeIdentity = mockk<UserIdentity>()
+        every { tradeIdentity.userProfile } returns tradeBisq2Profile
         return mockk {
             every { tradeId } returns TRADE_ID
             every { this@mockk.chatMessages } returns chatMessages
+            every { myUserIdentity } returns tradeIdentity
         }
     }
 
