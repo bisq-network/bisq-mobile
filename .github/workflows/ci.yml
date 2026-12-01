@@ -79,6 +79,16 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-gradle-
 
+      # Robolectric fetches its android-all jars from Maven Central at test time, outside Gradle's
+      # cache; shared runner IPs get HTTP 429 there, failing every Robolectric test class.
+      - name: Cache Robolectric android-all jars
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: ${{ runner.os }}-robolectric-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-robolectric-
+
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
@@ -314,6 +324,16 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-gradle-node-
             ${{ runner.os }}-gradle-
+
+      # Robolectric fetches its android-all jars from Maven Central at test time, outside Gradle's
+      # cache; shared runner IPs get HTTP 429 there, failing every Robolectric test class.
+      - name: Cache Robolectric android-all jars
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: ${{ runner.os }}-robolectric-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-robolectric-
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
