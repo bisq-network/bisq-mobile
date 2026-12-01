@@ -19,11 +19,11 @@ import network.bisq.mobile.client.common.domain.websocket.subscription.collectPa
 import network.bisq.mobile.data.replicated.chat.Citation
 import network.bisq.mobile.data.replicated.chat.reactions.BisqEasyOpenTradeMessageReaction
 import network.bisq.mobile.data.replicated.chat.reactions.ReactionEnum
-import network.bisq.mobile.data.replicated.presentation.open_trades.TradeItemPresentationModel
 import network.bisq.mobile.data.replicated.user.profile.UserProfileVO
 import network.bisq.mobile.data.replicated.user.profile.UserProfileVOExtension.id
 import network.bisq.mobile.data.service.ServiceFacade
 import network.bisq.mobile.data.service.chat.trade.TradeChatMessagesServiceFacade
+import network.bisq.mobile.data.service.trades.TradeNotFoundException
 import network.bisq.mobile.data.service.trades.TradesServiceFacade
 import network.bisq.mobile.data.service.user_profile.UserProfileServiceFacade
 import network.bisq.mobile.domain.coroutines.DispatcherProvider
@@ -42,7 +42,6 @@ class ClientTradeChatMessagesServiceFacade(
 ) : ServiceFacade(),
     TradeChatMessagesServiceFacade {
     // Properties
-    private val selectedTrade: StateFlow<TradeItemPresentationModel?> get() = tradesServiceFacade.selectedTrade
     private val selectedUserProfileId: StateFlow<UserProfileVO?> get() = userProfileServiceFacade.selectedUserProfile
 
     private val allBisqEasyOpenTradeMessages: MutableStateFlow<Set<BisqEasyOpenTradeMessageDto>> =
@@ -70,13 +69,6 @@ class ClientTradeChatMessagesServiceFacade(
     override suspend fun activate() {
         super<ServiceFacade>.activate()
 
-        serviceScope.launch(Dispatchers.Default) {
-            selectedTrade.collect {
-                if (it != null) {
-                    updateChatMessages(tradeId = it.tradeId)
-                }
-            }
-        }
         serviceScope.launch(Dispatchers.Default) {
             selectedUserProfileId.collect { _ ->
                 updateChatMessagesSynced()
@@ -205,52 +197,39 @@ class ClientTradeChatMessagesServiceFacade(
     }
 
     override suspend fun sendChatMessage(
+        tradeId: String,
         text: String,
         citation: Citation?,
     ): Result<Unit> {
         if (globalUiManager.notifyIfDemoModeRestricted()) return Result.success(Unit)
-        require(selectedTrade.value != null)
-        selectedTrade.value!!.bisqEasyOpenTradeChannelModel.id.let { channelId ->
-            val apiResult = apiGateway.sendTextMessage(channelId, text, citation)
-            if (apiResult.isSuccess) {
-                return Result.success(Unit)
-            } else {
-                return Result.failure(apiResult.exceptionOrNull()!!)
-            }
-        }
+        val channelId = channelIdOf(tradeId) ?: return Result.failure(TradeNotFoundException(tradeId))
+        return apiGateway.sendTextMessage(channelId, text, citation)
     }
 
     override suspend fun addChatMessageReaction(
+        tradeId: String,
         messageId: String,
         reactionEnum: ReactionEnum,
     ): Result<Unit> {
         if (globalUiManager.notifyIfDemoModeRestricted()) return Result.success(Unit)
-        require(selectedTrade.value != null)
-        selectedTrade.value!!.bisqEasyOpenTradeChannelModel.id.let { channelId ->
-            val apiResult = apiGateway.addChatMessageReaction(channelId, messageId, reactionEnum)
-            if (apiResult.isSuccess) {
-                return Result.success(Unit)
-            } else {
-                return Result.failure(apiResult.exceptionOrNull()!!)
-            }
-        }
+        val channelId = channelIdOf(tradeId) ?: return Result.failure(TradeNotFoundException(tradeId))
+        return apiGateway.addChatMessageReaction(channelId, messageId, reactionEnum)
     }
 
-    // Returns true if we could remove the reaction (if it was created by ourself)
     override suspend fun removeChatMessageReaction(
+        tradeId: String,
         messageId: String,
         reaction: BisqEasyOpenTradeMessageReaction,
     ): Result<Boolean> {
         // Demo mode never actually removes anything → honour the contract by reporting false.
         if (globalUiManager.notifyIfDemoModeRestricted()) return Result.success(false)
-        require(selectedTrade.value != null)
-        selectedTrade.value!!.bisqEasyOpenTradeChannelModel.id.let { channelId ->
-            val apiResult = apiGateway.removeChatMessageReaction(channelId, messageId, reaction)
-            if (apiResult.isSuccess) {
-                return Result.success(true)
-            } else {
-                return Result.failure(apiResult.exceptionOrNull()!!)
-            }
-        }
+        val channelId = channelIdOf(tradeId) ?: return Result.failure(TradeNotFoundException(tradeId))
+        return apiGateway.removeChatMessageReaction(channelId, messageId, reaction).map { true }
     }
+
+    private fun channelIdOf(tradeId: String): String? =
+        tradesServiceFacade.openTradeItems.value
+            .find { it.tradeId == tradeId }
+            ?.bisqEasyOpenTradeChannelModel
+            ?.id
 }

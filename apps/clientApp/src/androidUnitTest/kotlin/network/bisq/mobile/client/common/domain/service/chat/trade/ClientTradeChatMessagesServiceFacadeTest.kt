@@ -23,15 +23,20 @@ import network.bisq.mobile.client.common.domain.websocket.subscription.WebSocket
 import network.bisq.mobile.client.common.test_utils.ClientKoinIntegrationTestBase
 import network.bisq.mobile.data.replicated.chat.ChatMessageTypeEnum
 import network.bisq.mobile.data.replicated.chat.bisq_easy.open_trades.BisqEasyOpenTradeMessage
+import network.bisq.mobile.data.replicated.chat.reactions.BisqEasyOpenTradeMessageReaction
+import network.bisq.mobile.data.replicated.chat.reactions.ReactionEnum
 import network.bisq.mobile.data.replicated.presentation.open_trades.TradeItemPresentationModel
 import network.bisq.mobile.data.replicated.user.profile.UserProfileVO
 import network.bisq.mobile.data.replicated.user.profile.createMockUserProfile
+import network.bisq.mobile.data.service.trades.TradeNotFoundException
 import network.bisq.mobile.data.service.trades.TradesServiceFacade
 import network.bisq.mobile.data.service.user_profile.UserProfileServiceFacade
 import network.bisq.mobile.presentation.common.ui.base.GlobalUiManager
 import network.bisq.mobile.test.coroutines.StandardTestDispatcherProvider
 import org.junit.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 /**
@@ -57,11 +62,11 @@ class ClientTradeChatMessagesServiceFacadeTest : ClientKoinIntegrationTestBase()
 
     private companion object {
         const val TRADE_ID = "trade-1"
+        const val OTHER_TRADE_ID = "trade-2"
     }
 
     override fun onSetup() {
         every { tradesServiceFacade.openTradeItems } returns openTradeItems
-        every { tradesServiceFacade.selectedTrade } returns MutableStateFlow(null)
         every { userProfileServiceFacade.selectedUserProfile } returns selectedUserProfile
         every { webSocketClientService.failedSubscriptionTopics } returns failedSubscriptionTopics
         coEvery { apiGateway.subscribeTradeChats() } returns tradeChatsObserver
@@ -290,6 +295,46 @@ class ClientTradeChatMessagesServiceFacadeTest : ClientKoinIntegrationTestBase()
             facade.deactivate()
         }
 
+    /**
+     * Trade chat actions act on the trade they are made on, never on the shared selection: another screen
+     * or a completed take-offer can select a different trade while this chat is open.
+     */
+    @Test
+    fun `chat actions go to the channel of the trade they are made on`() =
+        runTest {
+            openTradeItems.value = listOf(openTrade(TRADE_ID), openTrade(OTHER_TRADE_ID))
+            val reaction = mockk<BisqEasyOpenTradeMessageReaction>(relaxed = true)
+            coEvery { apiGateway.sendTextMessage(any(), any(), any()) } returns Result.success(Unit)
+            coEvery { apiGateway.addChatMessageReaction(any(), any(), any()) } returns Result.success(Unit)
+            coEvery { apiGateway.removeChatMessageReaction(any(), any(), any()) } returns Result.success(Unit)
+
+            assertTrue(facade.sendChatMessage(TRADE_ID, "hello", null).isSuccess)
+            assertTrue(facade.addChatMessageReaction(TRADE_ID, "m1", ReactionEnum.THUMBS_UP).isSuccess)
+            assertEquals(Result.success(true), facade.removeChatMessageReaction(TRADE_ID, "m1", reaction))
+
+            coVerify(exactly = 1) { apiGateway.sendTextMessage("channel-$TRADE_ID", "hello", null) }
+            coVerify(exactly = 1) { apiGateway.addChatMessageReaction("channel-$TRADE_ID", "m1", ReactionEnum.THUMBS_UP) }
+            coVerify(exactly = 1) { apiGateway.removeChatMessageReaction("channel-$TRADE_ID", "m1", reaction) }
+        }
+
+    @Test
+    fun `chat actions on a trade that is not open fail and send nothing`() =
+        runTest {
+            openTradeItems.value = listOf(openTrade(OTHER_TRADE_ID))
+
+            val results =
+                listOf(
+                    facade.sendChatMessage(TRADE_ID, "hello", null),
+                    facade.addChatMessageReaction(TRADE_ID, "m1", ReactionEnum.THUMBS_UP),
+                    facade.removeChatMessageReaction(TRADE_ID, "m1", mockk(relaxed = true)),
+                )
+
+            results.forEach { assertIs<TradeNotFoundException>(it.exceptionOrNull()) }
+            coVerify(exactly = 0) { apiGateway.sendTextMessage(any(), any(), any()) }
+            coVerify(exactly = 0) { apiGateway.addChatMessageReaction(any(), any(), any()) }
+            coVerify(exactly = 0) { apiGateway.removeChatMessageReaction(any(), any(), any()) }
+        }
+
     private fun openTrade(
         tradeId: String,
         myUserProfile: UserProfileVO = createMockUserProfile("me"),
@@ -297,6 +342,7 @@ class ClientTradeChatMessagesServiceFacadeTest : ClientKoinIntegrationTestBase()
         mockk(relaxed = true) {
             every { this@mockk.tradeId } returns tradeId
             every { this@mockk.myUserProfile } returns myUserProfile
+            every { bisqEasyOpenTradeChannelModel.id } returns "channel-$tradeId"
         }
 
     private fun chatMessage(

@@ -24,7 +24,7 @@ interface TradesServiceFacade : LifeCycleAware {
     /**
      * True once the open trades have been delivered at least once, so an [openTradeItems] that does not
      * hold a trade means the trade is gone rather than still on its way. Until then an empty list says
-     * nothing, which is what [selectOpenTradeWhenSynced] waits on.
+     * nothing, which is what [awaitOpenTrade] waits on.
      */
     val openTradesSynced: StateFlow<Boolean>
 
@@ -117,26 +117,31 @@ interface TradesServiceFacade : LifeCycleAware {
 }
 
 /**
- * Selects [tradeId] and returns it, waiting while the open trades sync in. A deep link or a
- * notification tap opens a trade right after the app connects, when the list can still be arriving,
- * so a plain snapshot read reports a trade that does exist as missing. Returns null once the trades
- * have synced without it, which means genuinely absent, or once the sync has failed and is not coming;
- * both are what the callers' not-found dialog is for. The wait has no bound: the data layer knows
- * when the trades have arrived and when they are not going to, and a duration would only be wrong in
- * one of the two directions.
+ * The open trade [tradeId], waiting while the open trades sync in. A deep link or a notification tap
+ * opens a trade right after the app connects, when the list can still be arriving, so a plain snapshot
+ * read reports a trade that does exist as missing. Returns null once the trades have synced without it,
+ * which means genuinely absent, or once the sync has failed and is not coming; both are what the
+ * callers' not-found dialog is for. The wait has no bound: the data layer knows when the trades have
+ * arrived and when they are not going to, and a duration would only be wrong in one of the two
+ * directions.
  *
- * The lookup is local and the selection happens once, at the end: selecting on every emission would
- * write the shared [TradesServiceFacade.selectedTrade] for every waiter, and two screens waiting on
- * different trades (a deep link and a chat notification) would overwrite each other's selection, and
- * the trade screens all render that one global.
+ * Read-only: it never writes [TradesServiceFacade.selectedTrade], so screens resolving different trades
+ * at once cannot disturb each other.
+ */
+suspend fun TradesServiceFacade.awaitOpenTrade(tradeId: String): TradeItemPresentationModel? =
+    // Every flow replays its current value, so a trade already in the list resolves without waiting.
+    combine(openTradeItems, openTradesSynced, openTradesSyncFailed) { items, synced, failed ->
+        items.find { it.tradeId == tradeId } to (synced || failed)
+    }.first { (found, settled) -> found != null || settled }
+        .first
+
+/**
+ * [awaitOpenTrade], then selects the trade once it resolved. Selecting only at the end matters: two
+ * screens waiting on different trades (a deep link and a chat notification) would otherwise overwrite
+ * each other's selection on every emission, and the trade screens render that one global.
  */
 suspend fun TradesServiceFacade.selectOpenTradeWhenSynced(tradeId: String): TradeItemPresentationModel? {
-    // Every flow replays its current value, so a trade already in the list resolves without waiting.
-    val trade =
-        combine(openTradeItems, openTradesSynced, openTradesSyncFailed) { items, synced, failed ->
-            items.find { it.tradeId == tradeId } to (synced || failed)
-        }.first { (found, settled) -> found != null || settled }
-            .first ?: return null
+    val trade = awaitOpenTrade(tradeId) ?: return null
     selectOpenTrade(trade.tradeId)
     return trade
 }
@@ -155,7 +160,7 @@ suspend fun TradesServiceFacade.selectOpenTradeWhenSynced(tradeId: String): Trad
  */
 suspend fun TradesServiceFacade.hasTradedWith(profileId: String): Boolean {
     // Wait for the TRADES snapshot (or its definitive failure) before reading, same as
-    // [selectOpenTradeWhenSynced]: on a cold start an empty list means "not arrived yet",
+    // [awaitOpenTrade]: on a cold start an empty list means "not arrived yet",
     // not "never traded", and a snapshot read here would under-report against both sources
     // at once when the closed-trades API is absent too.
     val openTrades =

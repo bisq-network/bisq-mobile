@@ -22,17 +22,28 @@ interface TradeChatMessagesServiceFacade : LifeCycleAware {
      */
     val chatMessagesSyncFailed: StateFlow<Boolean>
 
+    /*
+     * Chat actions act on the chat of [tradeId], the trade the user was looking at when acting, never on
+     * `TradesServiceFacade.selectedTrade`: another screen or a completed take-offer can select a different
+     * trade while this chat is open, and the message would reach that trade's peer. A trade that is not
+     * open fails with `TradeNotFoundException` and nothing is sent.
+     */
+
     suspend fun sendChatMessage(
+        tradeId: String,
         text: String,
         citation: Citation?,
     ): Result<Unit>
 
     suspend fun addChatMessageReaction(
+        tradeId: String,
         messageId: String,
         reactionEnum: ReactionEnum,
     ): Result<Unit>
 
+    /** True if the reaction was removed, false if it is not this user's to remove. */
     suspend fun removeChatMessageReaction(
+        tradeId: String,
         messageId: String,
         reaction: BisqEasyOpenTradeMessageReaction,
     ): Result<Boolean>

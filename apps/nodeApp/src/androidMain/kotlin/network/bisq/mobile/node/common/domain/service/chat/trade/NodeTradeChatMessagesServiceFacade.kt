@@ -24,6 +24,7 @@ import network.bisq.mobile.data.replicated.user.profile.UserProfileVOExtension.i
 import network.bisq.mobile.data.service.ServiceFacade
 import network.bisq.mobile.data.service.chat.trade.TradeChatMessagesServiceFacade
 import network.bisq.mobile.data.service.message_delivery.MessageDeliveryServiceFacade
+import network.bisq.mobile.data.service.trades.TradeNotFoundException
 import network.bisq.mobile.data.service.trades.TradesServiceFacade
 import network.bisq.mobile.domain.utils.resultCatching
 import network.bisq.mobile.node.common.domain.mapping.Mappings
@@ -54,7 +55,6 @@ class NodeTradeChatMessagesServiceFacade(
     private val userProfileService: UserProfileService by lazy { applicationService.userService.get().userProfileService }
 
     // Properties
-    private val selectedTrade: StateFlow<TradeItemPresentationModel?> get() = tradesServiceFacade.selectedTrade
     private val openTradeItems: StateFlow<List<TradeItemPresentationModel>> get() = tradesServiceFacade.openTradeItems
 
     private val _chatMessagesSynced = MutableStateFlow(false)
@@ -106,20 +106,14 @@ class NodeTradeChatMessagesServiceFacade(
     }
 
     override suspend fun sendChatMessage(
+        tradeId: String,
         text: String,
         citation: Citation?,
     ): Result<Unit> =
         withContext(Dispatchers.Default) {
-            // `findChannel` is a Java method, so a null id would pass through as a platform type and
-            // the failure would surface as an empty Optional deep inside Bisq2. Both misses are
-            // turned into a failed Result here instead, because the caller does act on the
+            // A failed Result rather than a throw for each miss, because the caller does act on the
             // difference: `TradeChatPresenter` clears the quoted message on success only.
-            val channelId =
-                selectedTrade.value?.bisqEasyOpenTradeChannelModel?.id
-                    ?: return@withContext Result.failure(IllegalStateException("No trade is selected"))
-            val channel =
-                bisqEasyOpenTradeChannelService.findChannel(channelId).getOrNull()
-                    ?: return@withContext Result.failure(IllegalStateException("No channel found for the selected trade"))
+            val channel = findBisq2Channel(tradeId).getOrElse { return@withContext Result.failure(it) }
             val bisq2Citation =
                 Optional.ofNullable(citation?.let { Mappings.CitationMapping.toBisq2Model(it) })
             // Bisq2 hands back a CompletableFuture; dropping it would report every send as delivered.
@@ -130,22 +124,19 @@ class NodeTradeChatMessagesServiceFacade(
         }
 
     override suspend fun addChatMessageReaction(
+        tradeId: String,
         messageId: String,
         reactionEnum: ReactionEnum,
-    ): Result<Unit> = addOrRemoveChatMessageReaction(messageId, reactionEnum, false)
+    ): Result<Unit> = addOrRemoveChatMessageReaction(tradeId, messageId, reactionEnum, false)
 
     override suspend fun removeChatMessageReaction(
+        tradeId: String,
         messageId: String,
         reaction: BisqEasyOpenTradeMessageReaction,
     ): Result<Boolean> =
         if (userIdentityService.findUserIdentity(reaction.senderUserProfile.id).isPresent) {
             val reactionEnum = ReactionEnum.entries[reaction.reactionId]
-            val result = addOrRemoveChatMessageReaction(messageId, reactionEnum, true)
-            if (result.isSuccess) {
-                Result.success(true)
-            } else {
-                throw result.exceptionOrNull() ?: IllegalStateException("No Exception is set in result failure")
-            }
+            addOrRemoveChatMessageReaction(tradeId, messageId, reactionEnum, true).map { true }
         } else {
             // Not our reaction, so we cannot remove it
             Result.success(false)
@@ -154,6 +145,9 @@ class NodeTradeChatMessagesServiceFacade(
     // Private
     private fun handleChannelAdded(channel: Bisq2BisqEasyOpenTradeChannel) {
         val tradeId = channel.tradeId
+        // The trade's own profile, not the selected one: open trades can belong to different profiles, and
+        // the selected profile would turn the messages this trade's profile sent into peer messages.
+        val myUserProfile = channel.myUserIdentity.userProfile
         pinsByTradeId[tradeId]?.forEach { it.unbind() }
         val pins = mutableSetOf<Pin>()
         pinsByTradeId[tradeId] = pins
@@ -169,12 +163,12 @@ class NodeTradeChatMessagesServiceFacade(
                         // persist=false, preventing a delayed persist job from being scheduled
                         // for every historical PROTOCOL_LOG_MESSAGE replayed at startup.
                         values.forEach { message ->
-                            addMessageToModel(tradeId, message, persist = false)
+                            addMessageToModel(tradeId, myUserProfile, message, persist = false)
                         }
                     }
 
                     override fun onAdded(message: Bisq2BisqEasyOpenTradeMessage) {
-                        addMessageToModel(tradeId, message, persist = true)
+                        addMessageToModel(tradeId, myUserProfile, message, persist = true)
                     }
 
                     override fun onRemoved(element: Any) {
@@ -199,6 +193,7 @@ class NodeTradeChatMessagesServiceFacade(
      */
     private fun addMessageToModel(
         tradeId: String,
+        myUserProfile: UserProfile,
         message: Bisq2BisqEasyOpenTradeMessage,
         persist: Boolean,
     ) {
@@ -232,7 +227,6 @@ class NodeTradeChatMessagesServiceFacade(
             message.citation
                 .flatMap { citation -> userProfileService.findUserProfile(citation.authorUserProfileId) }
                 .orElse(null)
-        val myUserProfile = userIdentityService.selectedUserIdentity.userProfile
         val model: BisqEasyOpenTradeMessage =
             message.toDomain(
                 citationAuthorUserProfile,
@@ -261,26 +255,39 @@ class NodeTradeChatMessagesServiceFacade(
     }
 
     private suspend fun addOrRemoveChatMessageReaction(
+        tradeId: String,
         messageId: String,
         reactionEnum: ReactionEnum,
         isRemoved: Boolean,
     ): Result<Unit> =
         withContext(Dispatchers.Default) {
-            selectedTrade.value?.bisqEasyOpenTradeChannelModel?.id.let { id ->
-                bisqEasyOpenTradeChannelService.findChannel(id).getOrNull()?.let { channel ->
-                    channel.chatMessages.find { it.id == messageId }?.let { message ->
-                        val reaction = Mappings.ReactionMapping.toBisq2Model(reactionEnum)
-                        bisqEasyOpenTradeChannelService.sendTextMessageReaction(
-                            message,
-                            channel,
-                            reaction,
-                            isRemoved,
-                        )
-                    }
-                }
+            val channel = findBisq2Channel(tradeId).getOrElse { return@withContext Result.failure(it) }
+            channel.chatMessages.find { it.id == messageId }?.let { message ->
+                val reaction = Mappings.ReactionMapping.toBisq2Model(reactionEnum)
+                bisqEasyOpenTradeChannelService.sendTextMessageReaction(
+                    message,
+                    channel,
+                    reaction,
+                    isRemoved,
+                )
             }
             Result.success(Unit)
         }
+
+    /**
+     * The Bisq2 channel of the open trade [tradeId]. `findChannel` is a Java method, so a null id would pass
+     * through as a platform type and fail as an empty Optional deep inside Bisq2; both misses are failures here.
+     */
+    private fun findBisq2Channel(tradeId: String): Result<Bisq2BisqEasyOpenTradeChannel> {
+        val channelId =
+            openTradeItems.value
+                .find { it.tradeId == tradeId }
+                ?.bisqEasyOpenTradeChannelModel
+                ?.id
+                ?: return Result.failure(TradeNotFoundException(tradeId))
+        return bisqEasyOpenTradeChannelService.findChannel(channelId).getOrNull()?.let { Result.success(it) }
+            ?: Result.failure(IllegalStateException("No channel found for trade ${tradeId.take(8)}"))
+    }
 
     private fun unbindPinByTradeId(tradeId: String) {
         if (pinsByTradeId.containsKey(tradeId)) {
