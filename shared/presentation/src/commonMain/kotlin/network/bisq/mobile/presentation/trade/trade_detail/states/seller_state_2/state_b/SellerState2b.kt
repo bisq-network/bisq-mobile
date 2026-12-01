@@ -18,9 +18,22 @@ fun SellerState2b(
 ) {
     RememberPresenterLifecycle(presenter)
 
-    val selectedTrade by presenter.selectedTrade.collectAsState()
+    val uiState by presenter.uiState.collectAsState()
     val isConfirmFiatReceiptEnabled by presenter.isConfirmFiatReceiptEnabled.collectAsState()
-    val trade = selectedTrade ?: return
+    SellerState2bContent(
+        uiState = uiState,
+        isConfirmFiatReceiptEnabled = isConfirmFiatReceiptEnabled,
+        onAction = presenter::onAction,
+    )
+}
+
+@Composable
+fun SellerState2bContent(
+    uiState: SellerState2bUiState,
+    isConfirmFiatReceiptEnabled: Boolean,
+    onAction: (SellerState2bUiAction) -> Unit,
+) {
+    val trade = uiState.trade ?: return
     val shortId = trade.shortTradeId
     val quoteAmountWithCode = trade.quoteAmountWithCode
 
@@ -40,7 +53,7 @@ fun SellerState2b(
         BisqButton(
             // Confirm receipt of {0}
             text = "bisqEasy.tradeState.info.seller.phase2b.fiatReceivedButton".i18n(quoteAmountWithCode),
-            onClick = { presenter.onConfirmFiatReceipt() },
+            onClick = { onAction(SellerState2bUiAction.OnConfirmFiatReceipt) },
             disabled = !isConfirmFiatReceiptEnabled,
         )
     }

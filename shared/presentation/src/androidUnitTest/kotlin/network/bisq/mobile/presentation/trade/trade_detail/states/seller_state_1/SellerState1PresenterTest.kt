@@ -12,9 +12,12 @@ import kotlinx.coroutines.test.runCurrent
 import network.bisq.mobile.data.replicated.presentation.open_trades.TradeItemPresentationModel
 import network.bisq.mobile.data.service.accounts.UserDefinedAccountsServiceFacade
 import network.bisq.mobile.data.service.trades.TradesServiceFacade
+import network.bisq.mobile.domain.model.account.fiat.UserDefinedFiatAccount
+import network.bisq.mobile.domain.model.account.fiat.UserDefinedFiatAccountPayload
 import network.bisq.mobile.presentation.main.MainPresenter
 import network.bisq.mobile.test.presentation.coroutines.PresentationKoinTestBase
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -40,14 +43,14 @@ class SellerState1PresenterTest : PresentationKoinTestBase() {
                     userDefinedAccountsServiceFacade,
                 )
             presenter.onViewAttached()
-            presenter.onPaymentDataInput("IBAN DE89370400440532013000")
+            presenter.onAction(SellerState1UiAction.OnPaymentDataInput("IBAN DE89370400440532013000"))
             coEvery { tradesServiceFacade.sellerSendsPaymentAccount("trade-1", any()) } coAnswers {
                 delay(Long.MAX_VALUE)
                 Result.success(Unit)
             }
 
-            presenter.onSendPaymentData()
-            presenter.onSendPaymentData()
+            presenter.onAction(SellerState1UiAction.OnSendPaymentData)
+            presenter.onAction(SellerState1UiAction.OnSendPaymentData)
             advanceUntilIdle()
 
             coVerify(exactly = 1) { tradesServiceFacade.sellerSendsPaymentAccount("trade-1", any()) }
@@ -64,11 +67,11 @@ class SellerState1PresenterTest : PresentationKoinTestBase() {
                     userDefinedAccountsServiceFacade,
                 )
             presenter.onViewAttached()
-            presenter.onPaymentDataInput("IBAN DE89370400440532013000")
+            presenter.onAction(SellerState1UiAction.OnPaymentDataInput("IBAN DE89370400440532013000"))
             coEvery { tradesServiceFacade.sellerSendsPaymentAccount("trade-1", any()) } returns
                 Result.failure(RuntimeException("network error"))
 
-            presenter.onSendPaymentData()
+            presenter.onAction(SellerState1UiAction.OnSendPaymentData)
             advanceUntilIdle()
 
             assertTrue(presenter.isSendPaymentDataEnabled.value)
@@ -79,12 +82,12 @@ class SellerState1PresenterTest : PresentationKoinTestBase() {
         runTest {
             val presenter = SellerState1Presenter(mainPresenter, tradesServiceFacade, userDefinedAccountsServiceFacade)
             presenter.onViewAttached()
-            presenter.onPaymentDataInput("IBAN DE89370400440532013000")
+            presenter.onAction(SellerState1UiAction.OnPaymentDataInput("IBAN DE89370400440532013000"))
             coEvery { tradesServiceFacade.sellerSendsPaymentAccount("trade-1", any()) } coAnswers {
                 delay(Long.MAX_VALUE)
                 Result.success(Unit)
             }
-            presenter.onSendPaymentData()
+            presenter.onAction(SellerState1UiAction.OnSendPaymentData)
             runCurrent()
 
             presenter.onViewUnattaching()
@@ -98,16 +101,49 @@ class SellerState1PresenterTest : PresentationKoinTestBase() {
         runTest {
             val presenter = SellerState1Presenter(mainPresenter, tradesServiceFacade, userDefinedAccountsServiceFacade)
             presenter.onViewAttached()
-            presenter.onPaymentDataInput("IBAN DE89370400440532013000")
+            presenter.onAction(SellerState1UiAction.OnPaymentDataInput("IBAN DE89370400440532013000"))
             coEvery { tradesServiceFacade.sellerSendsPaymentAccount(any(), any()) } returns Result.success(Unit)
 
-            presenter.onSendPaymentData()
+            presenter.onAction(SellerState1UiAction.OnSendPaymentData)
             // Before the launched action runs: a deep link or notification switched the selection.
             selectedTrade.value = tradeWithId("trade-2")
             advanceUntilIdle()
 
             coVerify(exactly = 1) { tradesServiceFacade.sellerSendsPaymentAccount("trade-1", any()) }
             coVerify(exactly = 0) { tradesServiceFacade.sellerSendsPaymentAccount("trade-2", any()) }
+        }
+
+    @Test
+    fun `selecting an account fills its name and payment data into the state`() =
+        runTest {
+            val account =
+                UserDefinedFiatAccount(
+                    accountName = "Bank",
+                    accountPayload = UserDefinedFiatAccountPayload(accountData = "IBAN DE89", paymentMethodName = "SEPA"),
+                )
+            coEvery { userDefinedAccountsServiceFacade.getAccounts() } returns Result.success(listOf(account, account.copy(accountName = "Other")))
+            val presenter = SellerState1Presenter(mainPresenter, tradesServiceFacade, userDefinedAccountsServiceFacade)
+            presenter.onViewAttached()
+            advanceUntilIdle()
+
+            presenter.onAction(SellerState1UiAction.OnAccountSelect(1))
+
+            assertEquals("Other", presenter.uiState.value.paymentAccountName)
+            assertEquals("IBAN DE89", presenter.uiState.value.paymentAccountDataEntry.value)
+            assertEquals(1, presenter.uiState.value.selectedAccountIndex)
+        }
+
+    @Test
+    fun `selecting an index outside the accounts changes nothing`() =
+        runTest {
+            val presenter = SellerState1Presenter(mainPresenter, tradesServiceFacade, userDefinedAccountsServiceFacade)
+            presenter.onViewAttached()
+            advanceUntilIdle()
+
+            presenter.onAction(SellerState1UiAction.OnAccountSelect(3))
+
+            assertEquals("", presenter.uiState.value.paymentAccountName)
+            assertEquals("", presenter.uiState.value.paymentAccountDataEntry.value)
         }
 
     private fun tradeWithId(id: String): TradeItemPresentationModel = mockk(relaxed = true) { every { tradeId } returns id }

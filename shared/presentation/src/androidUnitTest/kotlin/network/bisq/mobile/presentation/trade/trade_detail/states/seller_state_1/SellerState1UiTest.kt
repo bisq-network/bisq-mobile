@@ -4,7 +4,6 @@ import android.view.Window
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
-import network.bisq.mobile.presentation.common.ui.utils.DataEntry
 import network.bisq.mobile.test.presentation.compose.BisqComposeUiTestBase
 import network.bisq.mobile.test.presentation.compose.CaptureHostWindow
 import network.bisq.mobile.test.presentation.compose.isSecure
@@ -16,9 +15,7 @@ class SellerState1UiTest : BisqComposeUiTestBase() {
     fun `seller account data entry blocks screenshots`() {
         val presenter =
             mockk<SellerState1Presenter>(relaxed = true) {
-                every { paymentAccountDataEntry } returns MutableStateFlow(DataEntry())
-                every { paymentAccountName } returns MutableStateFlow("")
-                every { accounts } returns MutableStateFlow(emptyList())
+                every { uiState } returns MutableStateFlow(SellerState1UiState())
                 every { isSendPaymentDataEnabled } returns MutableStateFlow(true)
             }
         lateinit var window: Window

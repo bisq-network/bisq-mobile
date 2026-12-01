@@ -27,40 +27,24 @@ fun SellerState1(
     RememberPresenterLifecycle(presenter)
     SecureScreenEffect()
 
-    val paymentAccountDataEntry by presenter.paymentAccountDataEntry.collectAsState()
-    val paymentAccountName by presenter.paymentAccountName.collectAsState()
-    val accounts by presenter.accounts.collectAsState()
+    val uiState by presenter.uiState.collectAsState()
     val isSendPaymentDataEnabled by presenter.isSendPaymentDataEnabled.collectAsState()
 
-    val selectedIndex = accounts.indexOfFirst { it.accountName == paymentAccountName }
-
     SellerState1Content(
-        paymentAccountDataEntry = paymentAccountDataEntry,
-        accounts = accounts,
-        selectedIndex = selectedIndex,
+        uiState = uiState,
         isSendPaymentDataEnabled = isSendPaymentDataEnabled,
-        onPaymentDataInput = { value -> presenter.onPaymentDataInput(value) },
-        onAccountSelect = { index ->
-            if (index in accounts.indices) {
-                val account = accounts[index]
-                presenter.setPaymentAccountName(account.accountName)
-                presenter.onPaymentDataInput(account.accountPayload.accountData)
-            }
-        },
-        onSendPaymentData = { presenter.onSendPaymentData() },
+        onAction = presenter::onAction,
     )
 }
 
 @Composable
 fun SellerState1Content(
-    paymentAccountDataEntry: DataEntry,
-    accounts: List<UserDefinedFiatAccount>,
-    selectedIndex: Int,
-    onPaymentDataInput: (String) -> Unit,
-    onAccountSelect: (Int) -> Unit,
+    uiState: SellerState1UiState,
+    onAction: (SellerState1UiAction) -> Unit,
     isSendPaymentDataEnabled: Boolean = true,
-    onSendPaymentData: () -> Unit,
 ) {
+    val accounts = uiState.accounts
+    val paymentAccountDataEntry = uiState.paymentAccountDataEntry
     Column {
         BisqGap.V1()
         BisqText.H5Light("bisqEasy.tradeState.info.seller.phase1.headline".i18n()) // Send your payment account data to the buyer
@@ -74,15 +58,15 @@ fun SellerState1Content(
         if (accounts.isNotEmpty()) {
             BisqDropdown(
                 options = accounts.map { it.accountName },
-                selectedIndex = selectedIndex,
-                onOptionSelect = onAccountSelect,
+                selectedIndex = uiState.selectedAccountIndex,
+                onOptionSelect = { onAction(SellerState1UiAction.OnAccountSelect(it)) },
                 label = "paymentAccounts.headline".i18n(),
             )
         }
         BisqTextFieldV0(
             label = "bisqEasy.tradeState.info.seller.phase1.accountData".i18n(), // My payment account data
             value = paymentAccountDataEntry.value,
-            onValueChange = onPaymentDataInput,
+            onValueChange = { onAction(SellerState1UiAction.OnPaymentDataInput(it)) },
             minLines = 2,
             isError = paymentAccountDataEntry.errorMessage != null,
             bottomMessage = paymentAccountDataEntry.errorMessage,
@@ -91,7 +75,7 @@ fun SellerState1Content(
         BisqGap.V1()
         BisqButton(
             text = "bisqEasy.tradeState.info.seller.phase1.buttonText".i18n(), // Send account data
-            onClick = onSendPaymentData,
+            onClick = { onAction(SellerState1UiAction.OnSendPaymentData) },
             disabled =
                 !isSendPaymentDataEnabled ||
                     paymentAccountDataEntry.errorMessage != null ||
@@ -99,10 +83,6 @@ fun SellerState1Content(
         )
     }
 }
-
-private val previewOnPaymentDataInput: (String) -> Unit = {}
-private val previewOnAccountSelect: (Int) -> Unit = {}
-private val previewOnSendPaymentData: () -> Unit = {}
 
 @Preview
 @Composable
@@ -137,12 +117,13 @@ private fun SellerState1_WithAccountsAndDataPreview() {
 
     BisqTheme.Preview {
         SellerState1Content(
-            paymentAccountDataEntry = DataEntry(value = "user@example.com"),
-            accounts = sampleAccounts,
-            selectedIndex = 0,
-            onPaymentDataInput = previewOnPaymentDataInput,
-            onAccountSelect = previewOnAccountSelect,
-            onSendPaymentData = previewOnSendPaymentData,
+            uiState =
+                SellerState1UiState(
+                    accounts = sampleAccounts,
+                    paymentAccountDataEntry = DataEntry(value = "user@example.com"),
+                    paymentAccountName = sampleAccounts[0].accountName,
+                ),
+            onAction = {},
         )
     }
 }
@@ -172,12 +153,13 @@ private fun SellerState1_WithAccountsEmptyDataPreview() {
 
     BisqTheme.Preview {
         SellerState1Content(
-            paymentAccountDataEntry = DataEntry(),
-            accounts = sampleAccounts,
-            selectedIndex = 0,
-            onPaymentDataInput = previewOnPaymentDataInput,
-            onAccountSelect = previewOnAccountSelect,
-            onSendPaymentData = previewOnSendPaymentData,
+            uiState =
+                SellerState1UiState(
+                    accounts = sampleAccounts,
+                    paymentAccountDataEntry = DataEntry(),
+                    paymentAccountName = sampleAccounts[0].accountName,
+                ),
+            onAction = {},
         )
     }
 }
@@ -187,12 +169,13 @@ private fun SellerState1_WithAccountsEmptyDataPreview() {
 private fun SellerState1_NoAccountsPreview() {
     BisqTheme.Preview {
         SellerState1Content(
-            paymentAccountDataEntry = DataEntry(),
-            accounts = emptyList(),
-            selectedIndex = -1,
-            onPaymentDataInput = previewOnPaymentDataInput,
-            onAccountSelect = previewOnAccountSelect,
-            onSendPaymentData = previewOnSendPaymentData,
+            uiState =
+                SellerState1UiState(
+                    accounts = emptyList(),
+                    paymentAccountDataEntry = DataEntry(),
+                    paymentAccountName = "",
+                ),
+            onAction = {},
         )
     }
 }

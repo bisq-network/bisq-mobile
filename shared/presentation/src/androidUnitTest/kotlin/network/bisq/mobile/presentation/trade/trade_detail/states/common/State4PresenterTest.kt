@@ -5,7 +5,6 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
-import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,7 +17,6 @@ import network.bisq.mobile.data.replicated.trade.bisq_easy.BisqEasyTradeModel
 import network.bisq.mobile.data.replicated.user.profile.createMockUserProfile
 import network.bisq.mobile.data.service.trades.TradeNotFoundException
 import network.bisq.mobile.data.service.trades.TradesServiceFacade
-import network.bisq.mobile.domain.repository.PayoutAddressPrepRepository
 import network.bisq.mobile.domain.repository.TradeReadStateRepository
 import network.bisq.mobile.i18n.i18n
 import network.bisq.mobile.presentation.common.share.ShareFileService
@@ -61,7 +59,7 @@ class State4PresenterTest : PresentationKoinTestBase() {
 
     private fun createPresenter(selectedTrade: MutableStateFlow<TradeItemPresentationModel?>): State4Presenter {
         every { tradesServiceFacade.selectedTrade } returns selectedTrade
-        return TestState4Presenter(
+        return State4Presenter(
             mainPresenter,
             tradesServiceFacade,
             tradeReadStateRepository,
@@ -72,9 +70,9 @@ class State4PresenterTest : PresentationKoinTestBase() {
     }
 
     @Test
-    fun when_selectedTrade_emits_then_uiState_has_trade_and_role_labels() =
+    fun when_selectedTrade_emits_then_uiState_has_trade_and_buyer_labels() =
         runTest {
-            val trade = tradeForTests("full-id", "shorty")
+            val trade = tradeForTests("full-id", "shorty", isSeller = false)
             val selected = MutableStateFlow<TradeItemPresentationModel?>(null)
             val presenter = createPresenter(selected)
 
@@ -82,8 +80,21 @@ class State4PresenterTest : PresentationKoinTestBase() {
             selected.value = trade
 
             assertEquals(trade, presenter.uiState.value.trade)
-            assertEquals(TestState4Presenter.DIRECTION, presenter.uiState.value.myDirectionLabel)
-            assertEquals(TestState4Presenter.OUTCOME, presenter.uiState.value.myOutcomeLabel)
+            assertEquals("bisqEasy.tradeCompleted.header.myDirection.buyer".i18n(), presenter.uiState.value.myDirectionLabel)
+            assertEquals("bisqEasy.tradeCompleted.header.myOutcome.buyer".i18n(), presenter.uiState.value.myOutcomeLabel)
+        }
+
+    /** One presenter serves both roles: the labels come from the trade, not from a role subclass. */
+    @Test
+    fun a_seller_trade_gets_the_seller_labels() =
+        runTest {
+            val presenter = createPresenter(MutableStateFlow(tradeForTests("full-id", "shorty", isSeller = true)))
+
+            presenter.onViewAttached()
+            advanceUntilIdle()
+
+            assertEquals("bisqEasy.tradeCompleted.header.myDirection.seller".i18n(), presenter.uiState.value.myDirectionLabel)
+            assertEquals("bisqEasy.tradeCompleted.header.myOutcome.seller".i18n(), presenter.uiState.value.myOutcomeLabel)
         }
 
     @Test
@@ -351,6 +362,7 @@ class State4PresenterTest : PresentationKoinTestBase() {
     private fun tradeForTests(
         tradeId: String,
         shortTradeId: String,
+        isSeller: Boolean = false,
     ): TradeItemPresentationModel {
         val trade = mockk<TradeItemPresentationModel>(relaxed = true)
         every { trade.tradeId } returns tradeId
@@ -361,6 +373,7 @@ class State4PresenterTest : PresentationKoinTestBase() {
         every { trade.paymentMethodCsvDisplayString } returns "SEPA"
         val tm = mockk<BisqEasyTradeModel>(relaxed = true)
         every { trade.bisqEasyTradeModel } returns tm
+        every { tm.isSeller } returns isSeller
         every { tm.paymentProof } returns MutableStateFlow(null)
         every { tm.bitcoinPaymentData } returns MutableStateFlow(null)
         return trade
@@ -374,31 +387,6 @@ class State4PresenterTest : PresentationKoinTestBase() {
             while (!condition()) {
                 delay(10)
             }
-        }
-    }
-
-    private class TestState4Presenter(
-        mainPresenter: MainPresenter,
-        tradesServiceFacade: TradesServiceFacade,
-        tradeReadStateRepository: TradeReadStateRepository,
-        shareFileService: ShareFileService,
-        payoutAddressPrepRepository: PayoutAddressPrepRepository,
-        backgroundDispatcher: CoroutineDispatcher,
-    ) : State4Presenter(
-            mainPresenter,
-            tradesServiceFacade,
-            tradeReadStateRepository,
-            shareFileService,
-            payoutAddressPrepRepository,
-            backgroundDispatcher,
-        ) {
-        override fun resolveMyDirectionLabel(): String = DIRECTION
-
-        override fun resolveMyOutcomeLabel(): String = OUTCOME
-
-        companion object {
-            const val DIRECTION = "dir-label"
-            const val OUTCOME = "out-label"
         }
     }
 }

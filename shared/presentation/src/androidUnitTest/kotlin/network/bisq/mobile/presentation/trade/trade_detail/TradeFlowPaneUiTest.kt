@@ -6,9 +6,10 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
 import network.bisq.mobile.i18n.i18n
-import network.bisq.mobile.presentation.common.ui.utils.DataEntry
+import network.bisq.mobile.presentation.trade.trade_detail.states.common.TradeWaitingStepPresenter
+import network.bisq.mobile.presentation.trade.trade_detail.states.common.TradeWaitingStepUiState
 import network.bisq.mobile.presentation.trade.trade_detail.states.seller_state_1.SellerState1Presenter
-import network.bisq.mobile.presentation.trade.trade_detail.states.seller_state_2.state_a.SellerState2aPresenter
+import network.bisq.mobile.presentation.trade.trade_detail.states.seller_state_1.SellerState1UiState
 import network.bisq.mobile.test.presentation.compose.CaptureHostWindow
 import network.bisq.mobile.test.presentation.compose.PresentationKoinComposeTestBase
 import network.bisq.mobile.test.presentation.compose.isSecure
@@ -24,14 +25,7 @@ class TradeFlowPaneUiTest : PresentationKoinComposeTestBase() {
     @Test
     fun `raw INIT phase renders the waiting fallback instead of a blank step`() {
         val presenter = mockk<TradeFlowPresenter>(relaxed = true)
-        every { presenter.tradePhaseState } returns MutableStateFlow(TradeFlowPresenter.TradePhaseState.INIT)
-        every { presenter.steps } returns
-            listOf(
-                TradeFlowPresenter.TradeFlowStep.ACCOUNT_DETAILS,
-                TradeFlowPresenter.TradeFlowStep.FIAT_PAYMENT,
-                TradeFlowPresenter.TradeFlowStep.BITCOIN_TRANSFER,
-                TradeFlowPresenter.TradeFlowStep.TRADE_COMPLETED,
-            )
+        every { presenter.uiState } returns MutableStateFlow(TradeFlowUiState(phase = TradeFlowPresenter.TradePhaseState.INIT))
         every { presenter.presenterForPhase(any()) } returns null
 
         setTestContent {
@@ -47,27 +41,18 @@ class TradeFlowPaneUiTest : PresentationKoinComposeTestBase() {
      */
     @Test
     fun `screenshot protection follows the phase the trade is in`() {
-        val phase = MutableStateFlow(TradeFlowPresenter.TradePhaseState.SELLER_STATE1)
+        val flowUiState = MutableStateFlow(TradeFlowUiState(phase = TradeFlowPresenter.TradePhaseState.SELLER_STATE1))
         val sellerState1Presenter =
             mockk<SellerState1Presenter>(relaxed = true) {
-                every { paymentAccountDataEntry } returns MutableStateFlow(DataEntry())
-                every { paymentAccountName } returns MutableStateFlow("")
-                every { accounts } returns MutableStateFlow(emptyList())
+                every { uiState } returns MutableStateFlow(SellerState1UiState())
                 every { isSendPaymentDataEnabled } returns MutableStateFlow(true)
             }
         val sellerState2aPresenter =
-            mockk<SellerState2aPresenter>(relaxed = true) {
-                every { selectedTrade } returns MutableStateFlow(null)
+            mockk<TradeWaitingStepPresenter>(relaxed = true) {
+                every { uiState } returns MutableStateFlow(TradeWaitingStepUiState())
             }
         val presenter = mockk<TradeFlowPresenter>(relaxed = true)
-        every { presenter.tradePhaseState } returns phase
-        every { presenter.steps } returns
-            listOf(
-                TradeFlowPresenter.TradeFlowStep.ACCOUNT_DETAILS,
-                TradeFlowPresenter.TradeFlowStep.FIAT_PAYMENT,
-                TradeFlowPresenter.TradeFlowStep.BITCOIN_TRANSFER,
-                TradeFlowPresenter.TradeFlowStep.TRADE_COMPLETED,
-            )
+        every { presenter.uiState } returns flowUiState
         every { presenter.presenterForPhase(TradeFlowPresenter.TradePhaseState.SELLER_STATE1) } returns sellerState1Presenter
         every { presenter.presenterForPhase(TradeFlowPresenter.TradePhaseState.SELLER_STATE2A) } returns sellerState2aPresenter
 
@@ -78,11 +63,11 @@ class TradeFlowPaneUiTest : PresentationKoinComposeTestBase() {
         }
         assertTrue(window.isSecure, "the seller's account data entry must be protected")
 
-        phase.value = TradeFlowPresenter.TradePhaseState.SELLER_STATE2A
+        flowUiState.value = TradeFlowUiState(phase = TradeFlowPresenter.TradePhaseState.SELLER_STATE2A)
         composeTestRule.waitForIdle()
         assertFalse(window.isSecure, "waiting for the fiat payment shows nothing to protect")
 
-        phase.value = TradeFlowPresenter.TradePhaseState.SELLER_STATE1
+        flowUiState.value = TradeFlowUiState(phase = TradeFlowPresenter.TradePhaseState.SELLER_STATE1)
         composeTestRule.waitForIdle()
         assertTrue(window.isSecure, "returning to the account data entry protects it again")
     }

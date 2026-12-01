@@ -35,8 +35,21 @@ class SellerStateLightning3bPresenterTest : PresentationKoinTestBase() {
                 Result.success(Unit)
             }
 
-            presenter.skipWaiting()
-            presenter.skipWaiting()
+            presenter.onAction(SellerStateLightning3bUiAction.OnSkipWaiting)
+            presenter.onAction(SellerStateLightning3bUiAction.OnSkipWaiting)
+            advanceUntilIdle()
+
+            coVerify(exactly = 1) { tradesServiceFacade.btcConfirmed("trade-1") }
+            assertFalse(presenter.isSkipWaitingEnabled.value)
+        }
+
+    @Test
+    fun `complete trade confirms the trade through the same guarded send as skip waiting`() =
+        runTest {
+            val presenter = SellerStateLightning3bPresenter(mainPresenter, tradesServiceFacade)
+            coEvery { tradesServiceFacade.btcConfirmed("trade-1") } returns Result.success(Unit)
+
+            presenter.onAction(SellerStateLightning3bUiAction.OnCompleteTrade)
             advanceUntilIdle()
 
             coVerify(exactly = 1) { tradesServiceFacade.btcConfirmed("trade-1") }
@@ -50,7 +63,7 @@ class SellerStateLightning3bPresenterTest : PresentationKoinTestBase() {
             coEvery { tradesServiceFacade.btcConfirmed("trade-1") } returns
                 Result.failure(RuntimeException("failed"))
 
-            presenter.skipWaiting()
+            presenter.onAction(SellerStateLightning3bUiAction.OnSkipWaiting)
             advanceUntilIdle()
 
             assertTrue(presenter.isSkipWaitingEnabled.value)
@@ -62,7 +75,7 @@ class SellerStateLightning3bPresenterTest : PresentationKoinTestBase() {
             val presenter = SellerStateLightning3bPresenter(mainPresenter, tradesServiceFacade)
             coEvery { tradesServiceFacade.btcConfirmed(any()) } returns Result.success(Unit)
 
-            presenter.skipWaiting()
+            presenter.onAction(SellerStateLightning3bUiAction.OnSkipWaiting)
             // Before the launched action runs: a deep link or notification switched the selection.
             selectedTrade.value = tradeWithId("trade-2")
             advanceUntilIdle()

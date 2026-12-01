@@ -28,19 +28,31 @@ fun SellerStateLightning3b(
 ) {
     RememberPresenterLifecycle(presenter)
 
-    val buyerHasConfirmedBitcoinReceipt by presenter.buyerHasConfirmedBitcoinReceipt.collectAsState()
+    val uiState by presenter.uiState.collectAsState()
     val isSkipWaitingEnabled by presenter.isSkipWaitingEnabled.collectAsState()
+    SellerStateLightning3bContent(
+        uiState = uiState,
+        isSkipWaitingEnabled = isSkipWaitingEnabled,
+        onAction = presenter::onAction,
+    )
+}
 
-    if (buyerHasConfirmedBitcoinReceipt) {
-        SellerStateLightning3bPaymentConfirmed(presenter, isSkipWaitingEnabled)
+@Composable
+fun SellerStateLightning3bContent(
+    uiState: SellerStateLightning3bUiState,
+    isSkipWaitingEnabled: Boolean,
+    onAction: (SellerStateLightning3bUiAction) -> Unit,
+) {
+    if (uiState.buyerHasConfirmedBitcoinReceipt) {
+        SellerStateLightning3bPaymentConfirmed(onAction, isSkipWaitingEnabled)
     } else {
-        SellerStateLightning3bWaitingForPayment(presenter, isSkipWaitingEnabled)
+        SellerStateLightning3bWaitingForPayment(onAction, isSkipWaitingEnabled)
     }
 }
 
 @Composable
 private fun SellerStateLightning3bWaitingForPayment(
-    presenter: SellerStateLightning3bPresenter,
+    onAction: (SellerStateLightning3bUiAction) -> Unit,
     isSkipWaitingEnabled: Boolean,
 ) {
     Column {
@@ -69,7 +81,7 @@ private fun SellerStateLightning3bWaitingForPayment(
                 // Skip waiting for buyer's confirmation
                 text = "bisqEasy.tradeState.info.seller.phase3b.confirmButton.skipWaitForConfirmation.ln".i18n(),
                 type = BisqButtonType.Grey,
-                onClick = presenter::skipWaiting,
+                onClick = { onAction(SellerStateLightning3bUiAction.OnSkipWaiting) },
                 disabled = !isSkipWaitingEnabled,
             )
         }
@@ -78,7 +90,7 @@ private fun SellerStateLightning3bWaitingForPayment(
 
 @Composable
 private fun SellerStateLightning3bPaymentConfirmed(
-    presenter: SellerStateLightning3bPresenter,
+    onAction: (SellerStateLightning3bUiAction) -> Unit,
     isSkipWaitingEnabled: Boolean,
 ) {
     Column {
@@ -106,7 +118,7 @@ private fun SellerStateLightning3bPaymentConfirmed(
         BisqButton(
             // Complete trade
             text = "bisqEasy.tradeState.info.seller.phase3b.confirmButton.ln".i18n(),
-            onClick = presenter::completeTrade,
+            onClick = { onAction(SellerStateLightning3bUiAction.OnCompleteTrade) },
             disabled = !isSkipWaitingEnabled,
         )
     }

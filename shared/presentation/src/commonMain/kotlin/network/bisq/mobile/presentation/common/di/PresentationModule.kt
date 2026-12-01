@@ -62,19 +62,16 @@ import network.bisq.mobile.presentation.trade.trade_detail.TradeDetailsHeaderPre
 import network.bisq.mobile.presentation.trade.trade_detail.TradeFlowPresenter
 import network.bisq.mobile.presentation.trade.trade_detail.states.buyer_state_1.state_a.BuyerState1aPresenter
 import network.bisq.mobile.presentation.trade.trade_detail.states.buyer_state_2.state_a.BuyerState2aPresenter
-import network.bisq.mobile.presentation.trade.trade_detail.states.buyer_state_2.state_b.BuyerState2bPresenter
-import network.bisq.mobile.presentation.trade.trade_detail.states.buyer_state_3.state_a.BuyerState3aPresenter
 import network.bisq.mobile.presentation.trade.trade_detail.states.buyer_state_3.state_b.BuyerStateLightning3bPresenter
 import network.bisq.mobile.presentation.trade.trade_detail.states.buyer_state_3.state_b.BuyerStateMainChain3bPresenter
-import network.bisq.mobile.presentation.trade.trade_detail.states.buyer_state_4.BuyerState4Presenter
+import network.bisq.mobile.presentation.trade.trade_detail.states.common.State4Presenter
 import network.bisq.mobile.presentation.trade.trade_detail.states.common.TradeStatesProvider
+import network.bisq.mobile.presentation.trade.trade_detail.states.common.TradeWaitingStepPresenter
 import network.bisq.mobile.presentation.trade.trade_detail.states.seller_state_1.SellerState1Presenter
-import network.bisq.mobile.presentation.trade.trade_detail.states.seller_state_2.state_a.SellerState2aPresenter
 import network.bisq.mobile.presentation.trade.trade_detail.states.seller_state_2.state_b.SellerState2bPresenter
 import network.bisq.mobile.presentation.trade.trade_detail.states.seller_state_3.state_a.SellerState3aPresenter
 import network.bisq.mobile.presentation.trade.trade_detail.states.seller_state_3.state_b.SellerStateLightning3bPresenter
 import network.bisq.mobile.presentation.trade.trade_detail.states.seller_state_3.state_b.SellerStateMainChain3bPresenter
-import network.bisq.mobile.presentation.trade.trade_detail.states.seller_state_4.SellerState4Presenter
 import org.koin.dsl.bind
 import org.koin.dsl.module
 
@@ -180,40 +177,38 @@ val presentationModule =
 
         // Trade Seller
         factory { SellerState1Presenter(get(), get(), get()) }
-        factory { SellerState2aPresenter(get(), get()) }
         factory { SellerState2bPresenter(get(), get()) }
         factory { SellerState3aPresenter(get(), get()) }
         factory { SellerStateMainChain3bPresenter(get(), get(), get()) }
         factory { SellerStateLightning3bPresenter(get(), get()) }
-        factory { SellerState4Presenter(get(), get(), get(), get(), get()) }
 
         // Trade Buyer
         factory { BuyerState1aPresenter(get(), get(), get()) }
         // BuyerState1bPresenter does not exist as it a static UI
         factory { BuyerState2aPresenter(get(), get(), get()) }
-        factory { BuyerState2bPresenter(get(), get()) }
-        factory { BuyerState3aPresenter(get(), get()) }
         factory { BuyerStateMainChain3bPresenter(get(), get(), get()) }
         factory { BuyerStateLightning3bPresenter(get(), get()) }
-        factory { BuyerState4Presenter(get(), get(), get(), get(), get()) }
+
+        // Trade, both roles
+        factory { TradeWaitingStepPresenter(get(), get()) }
+        factory { State4Presenter(get(), get(), get(), get(), get()) }
 
         // Trade General process
         factory {
             TradeStatesProvider(
-                get(),
-                get(),
-                get(),
-                get(),
-                get(),
-                get(),
-                get(),
-                get(),
-                get(),
-                get(),
-                get(),
-                get(),
-                get(),
-                get(),
+                sellerState1Presenter = get(),
+                sellerState2aPresenter = get(),
+                sellerState2bPresenter = get(),
+                sellerState3aPresenter = get(),
+                sellerStateMainChain3bPresenter = get(),
+                sellerStateLightning3bPresenter = get(),
+                state4Presenter = get(),
+                buyerState1aPresenter = get(),
+                buyerState2aPresenter = get(),
+                buyerState2bPresenter = get(),
+                buyerState3aPresenter = get(),
+                buyerStateMainChain3bPresenter = get(),
+                buyerStateLightning3bPresenter = get(),
             )
         }
         single { FilterOpenTradesUseCase() }

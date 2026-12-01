@@ -4,6 +4,8 @@ import android.view.Window
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
+import network.bisq.mobile.presentation.trade.trade_detail.states.common.TradeWaitingStepPresenter
+import network.bisq.mobile.presentation.trade.trade_detail.states.common.TradeWaitingStepUiState
 import network.bisq.mobile.test.presentation.compose.BisqComposeUiTestBase
 import network.bisq.mobile.test.presentation.compose.CaptureHostWindow
 import network.bisq.mobile.test.presentation.compose.isSecure
@@ -19,8 +21,8 @@ class BuyerState3aUiTest : BisqComposeUiTestBase() {
     @Test
     fun `waiting for settlement carries no secrets and allows screenshots`() {
         val presenter =
-            mockk<BuyerState3aPresenter>(relaxed = true) {
-                every { selectedTrade } returns MutableStateFlow(null)
+            mockk<TradeWaitingStepPresenter>(relaxed = true) {
+                every { uiState } returns MutableStateFlow(TradeWaitingStepUiState())
             }
         lateinit var window: Window
 

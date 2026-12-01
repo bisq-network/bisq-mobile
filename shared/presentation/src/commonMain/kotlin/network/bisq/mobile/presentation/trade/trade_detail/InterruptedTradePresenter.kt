@@ -19,6 +19,8 @@ import network.bisq.mobile.data.replicated.contract.RoleEnum
 import network.bisq.mobile.data.replicated.presentation.open_trades.TradeItemPresentationModel
 import network.bisq.mobile.data.replicated.trade.bisq_easy.BisqEasyTradeModel
 import network.bisq.mobile.data.replicated.trade.bisq_easy.protocol.BisqEasyTradeStateEnum
+import network.bisq.mobile.data.replicated.trade.bisq_easy.protocol.isCancelled
+import network.bisq.mobile.data.replicated.trade.bisq_easy.protocol.isInterrupted
 import network.bisq.mobile.data.service.mediation.MediationServiceFacade
 import network.bisq.mobile.data.service.offers.MediatorNotAvailableException
 import network.bisq.mobile.data.service.trades.TradeNotFoundException
@@ -103,19 +105,17 @@ class InterruptedTradePresenter(
         cancelReason: TradeCancelReason?,
     ) {
         reset()
-        when (state) {
-            BisqEasyTradeStateEnum.REJECTED,
-            BisqEasyTradeStateEnum.PEER_REJECTED,
-            BisqEasyTradeStateEnum.CANCELLED,
-            BisqEasyTradeStateEnum.PEER_CANCELLED,
-            -> showInterruption(trade, state, initiator, cancelReason)
+        when {
+            state == null -> Unit
 
-            BisqEasyTradeStateEnum.FAILED -> {
+            state.isInterrupted -> showInterruption(trade, state, initiator, cancelReason)
+
+            state == BisqEasyTradeStateEnum.FAILED -> {
                 val error = trade.errorMessage.value.orEmpty()
                 _uiState.update { it.copy(errorMessage = "mobile.bisqEasy.openTrades.failed".i18n(error)) }
             }
 
-            BisqEasyTradeStateEnum.FAILED_AT_PEER -> {
+            state == BisqEasyTradeStateEnum.FAILED_AT_PEER -> {
                 val error = trade.peersErrorMessage.value.orEmpty()
                 _uiState.update { it.copy(errorMessage = "mobile.bisqEasy.openTrades.failedAtPeer".i18n(error)) }
             }
@@ -131,7 +131,7 @@ class InterruptedTradePresenter(
         initiator: RoleEnum?,
         cancelReason: TradeCancelReason?,
     ) {
-        val wasCancelled = state == BisqEasyTradeStateEnum.CANCELLED || state == BisqEasyTradeStateEnum.PEER_CANCELLED
+        val wasCancelled = state.isCancelled
         val makerInterrupted = initiator == RoleEnum.MAKER
         val selfInitiated = makerInterrupted == trade.isMaker
 

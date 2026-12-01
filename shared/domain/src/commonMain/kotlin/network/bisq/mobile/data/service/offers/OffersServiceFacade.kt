@@ -14,7 +14,6 @@ import network.bisq.mobile.data.replicated.offer.DirectionEnum
 import network.bisq.mobile.data.replicated.offer.amount.spec.AmountSpecVO
 import network.bisq.mobile.data.replicated.offer.price.spec.PriceSpecVO
 import network.bisq.mobile.data.replicated.presentation.offerbook.OfferItemPresentationModel
-import network.bisq.mobile.data.replicated.trade.bisq_easy.protocol.BisqEasyTradeStateEnum
 import network.bisq.mobile.data.service.LifeCycleAware
 import network.bisq.mobile.data.service.ServiceFacade
 
@@ -119,17 +118,5 @@ abstract class OffersServiceFacade :
         protected const val MARKET_TICK_DEBOUNCE_MS = 150L
 
         val mainCurrencies: List<String> = listOf("USD", "EUR", "GBP", "CAD", "AUD", "RUB", "CNY", "INR", "NGN")
-
-        fun isTerminalState(tradeState: BisqEasyTradeStateEnum): Boolean =
-            when (tradeState) {
-                BisqEasyTradeStateEnum.BTC_CONFIRMED,
-                BisqEasyTradeStateEnum.CANCELLED,
-                BisqEasyTradeStateEnum.FAILED,
-                BisqEasyTradeStateEnum.FAILED_AT_PEER,
-                BisqEasyTradeStateEnum.REJECTED,
-                BisqEasyTradeStateEnum.PEER_REJECTED,
-                -> true
-                else -> false
-            }
     }
 }
