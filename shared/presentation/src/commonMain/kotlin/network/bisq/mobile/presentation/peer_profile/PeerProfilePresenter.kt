@@ -273,8 +273,10 @@ class PeerProfilePresenter(
 
             PeerProfileUiAction.OnConfirmRemoveContact -> onConfirmRemoveContact()
 
+            // Back-press and outside-tap still reach here while the removal is in flight; the
+            // dialog stays up until the result lands, as on the Contacts list.
             PeerProfileUiAction.OnDismissRemoveContactDialog ->
-                _uiState.update { it.copy(showRemoveContactDialog = false) }
+                if (_isContactActionEnabled.value) _uiState.update { it.copy(showRemoveContactDialog = false) }
 
             PeerProfileUiAction.OnEditContactDetailsClick ->
                 _uiState.update {

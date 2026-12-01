@@ -1063,6 +1063,32 @@ class PeerProfilePresenterTest : PresentationKoinTestBase() {
         }
 
     @Test
+    fun `dismissing the remove dialog while the removal is in flight keeps it open`() =
+        runTest {
+            val removal = CompletableDeferred<Result<Boolean>>()
+            val contactsFacade =
+                mockk<ContactsServiceFacade>(relaxed = true) {
+                    every { isLoaded } returns MutableStateFlow(true)
+                    every { contacts } returns MutableStateFlow(listOf(contactEntry()))
+                    coEvery { removeContact(any()) } coAnswers { removal.await() }
+                }
+            val presenter = presenterWithContact(contactsFacade)
+
+            presenter.onAction(PeerProfileUiAction.OnRemoveContactClick)
+            presenter.onAction(PeerProfileUiAction.OnConfirmRemoveContact)
+            advanceUntilIdle()
+            // Back-press / outside-tap mid-call: the spinning dialog must not vanish under the user.
+            presenter.onAction(PeerProfileUiAction.OnDismissRemoveContactDialog)
+            assertTrue(presenter.uiState.value.showRemoveContactDialog)
+
+            removal.complete(Result.success(true))
+            advanceUntilIdle()
+
+            assertFalse(presenter.uiState.value.showRemoveContactDialog)
+            verify(exactly = 1) { analyticsService.track(AnalyticsEvent.Contact.Removed) }
+        }
+
+    @Test
     fun `when a contact is not found then its saved identity is the fallback and removal pops back`() =
         runTest {
             coEvery { userProfileServiceFacade.findUserProfile(PEER_ID) } returns null
