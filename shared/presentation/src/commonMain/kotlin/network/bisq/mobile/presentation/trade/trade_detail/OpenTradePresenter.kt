@@ -19,13 +19,7 @@ import kotlinx.coroutines.launch
 import network.bisq.mobile.data.replicated.chat.ChatMessageTypeEnum
 import network.bisq.mobile.data.replicated.presentation.open_trades.TradeItemPresentationModel
 import network.bisq.mobile.data.replicated.trade.bisq_easy.protocol.BisqEasyTradeStateEnum
-import network.bisq.mobile.data.replicated.trade.bisq_easy.protocol.BisqEasyTradeStateEnum.BTC_CONFIRMED
-import network.bisq.mobile.data.replicated.trade.bisq_easy.protocol.BisqEasyTradeStateEnum.CANCELLED
-import network.bisq.mobile.data.replicated.trade.bisq_easy.protocol.BisqEasyTradeStateEnum.FAILED
-import network.bisq.mobile.data.replicated.trade.bisq_easy.protocol.BisqEasyTradeStateEnum.FAILED_AT_PEER
-import network.bisq.mobile.data.replicated.trade.bisq_easy.protocol.BisqEasyTradeStateEnum.PEER_CANCELLED
-import network.bisq.mobile.data.replicated.trade.bisq_easy.protocol.BisqEasyTradeStateEnum.PEER_REJECTED
-import network.bisq.mobile.data.replicated.trade.bisq_easy.protocol.BisqEasyTradeStateEnum.REJECTED
+import network.bisq.mobile.data.replicated.trade.bisq_easy.protocol.isAborted
 import network.bisq.mobile.data.replicated.user.profile.UserProfileVOExtension.id
 import network.bisq.mobile.data.service.trades.TradesServiceFacade
 import network.bisq.mobile.data.service.trades.selectOpenTradeWhenSynced
@@ -250,58 +244,8 @@ class OpenTradePresenter(
             }
         }
 
-        when (state) {
-            BTC_CONFIRMED -> {
-                //  model.getInterruptTradeButtonVisible().set(false)
-                //  model.getIsTradeCompleted().set(true)
-            }
-
-            REJECTED, PEER_REJECTED -> {
-                showAbortedBox()
-                /*   model.getPhaseAndInfoVisible().set(false)
-                   model.getInterruptedTradeInfo().set(true)
-                   model.getInterruptTradeButtonVisible().set(false)
-                   applyTradeInterruptedInfo(trade, false)*/
-            }
-
-            CANCELLED, PEER_CANCELLED -> {
-                showAbortedBox()
-                /* model.getPhaseAndInfoVisible().set(false)
-                 model.getInterruptedTradeInfo().set(true)
-                 model.getInterruptTradeButtonVisible().set(false)
-                 applyTradeInterruptedInfo(trade, true)*/
-            }
-
-            FAILED -> {
-                showAbortedBox()
-                /*  model.getPhaseAndInfoVisible().set(false)
-                  model.getError().set(true)
-                  model.getInterruptTradeButtonVisible().set(false)
-                  model.getShowReportToMediatorButton().set(false)
-                  model.getErrorMessage().set(
-                      Res.get(
-                          "bisqEasy.openTrades.failed",
-                          model.getBisqEasyTrade().get().getErrorMessage()
-                      )
-                  )*/
-            }
-
-            FAILED_AT_PEER -> {
-                showAbortedBox()
-
-                /* model.getPhaseAndInfoVisible().set(false)
-                 model.getInterruptTradeButtonVisible().set(false)
-                 model.getShowReportToMediatorButton().set(false)
-                 model.getError().set(true)
-                 model.getErrorMessage().set(
-                     Res.get(
-                         "bisqEasy.openTrades.failedAtPeer",
-                         model.getBisqEasyTrade().get().getPeersErrorMessage()
-                     )
-                 )*/
-            }
-
-            else -> {}
+        if (state.isAborted) {
+            showAbortedBox()
         }
     }
 

@@ -17,6 +17,9 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import network.bisq.mobile.data.replicated.presentation.open_trades.TradeItemPresentationModel
 import network.bisq.mobile.data.replicated.trade.bisq_easy.protocol.BisqEasyTradeStateEnum
+import network.bisq.mobile.data.replicated.trade.bisq_easy.protocol.isCancelled
+import network.bisq.mobile.data.replicated.trade.bisq_easy.protocol.isFailed
+import network.bisq.mobile.data.replicated.trade.bisq_easy.protocol.isRejected
 import network.bisq.mobile.data.service.trades.TradesServiceFacade
 import network.bisq.mobile.data.service.user_profile.UserProfileServiceFacade
 import network.bisq.mobile.domain.repository.TradeReadStateRepository
@@ -206,6 +209,25 @@ class OpenTradePresenterTest : PresentationKoinTestBase() {
             runCurrent()
 
             assertFalse(presenter.uiState.value.isTradeOutOfSync)
+        }
+
+    /** A trade that ended without completing swaps the step-by-step pane for the aborted box; any other state keeps the steps. */
+    @Test
+    fun `the aborted box shows exactly for rejected, cancelled and failed trades`() =
+        runPresenterTest {
+            val harness = createTradeDetailsHeaderTestHarness(isSeller = false)
+            givenOpenTrades(harness.selectedTrade.value!!)
+            createAndInitializePresenter()
+            runCurrent()
+
+            BisqEasyTradeStateEnum.entries.forEach { state ->
+                harness.tradeStateFlow.value = state
+                runCurrent()
+
+                val aborted = state.isRejected || state.isCancelled || state.isFailed
+                assertEquals(aborted, presenter.uiState.value.isTradeAbortedBoxVisible, "aborted box for $state")
+                assertEquals(!aborted, presenter.uiState.value.isTradeProcessBoxVisible, "process box for $state")
+            }
         }
 
     /**
