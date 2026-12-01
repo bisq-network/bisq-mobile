@@ -82,7 +82,7 @@ class TradeDetailsHeaderPresenterTest : PresentationKoinTestBase() {
             presenter.onViewAttached()
             advanceUntilIdle()
 
-            assertEquals(DirectionEnum.SELL, presenter.directionEnum)
+            assertEquals(DirectionEnum.SELL, presenter.uiState.value.directionEnum)
         }
 
     @Test
@@ -97,15 +97,15 @@ class TradeDetailsHeaderPresenterTest : PresentationKoinTestBase() {
             advanceUntilIdle()
 
             // Default is opted-out — the chips must never show unless proven otherwise.
-            assertEquals(false, presenter.isAnalyticsEnabled.value)
+            assertEquals(false, presenter.uiState.value.isAnalyticsEnabled)
 
             settingsRepository.setAnalyticsEnabled(true)
             advanceUntilIdle()
-            assertEquals(true, presenter.isAnalyticsEnabled.value)
+            assertEquals(true, presenter.uiState.value.isAnalyticsEnabled)
 
             settingsRepository.setAnalyticsEnabled(false)
             advanceUntilIdle()
-            assertEquals(false, presenter.isAnalyticsEnabled.value)
+            assertEquals(false, presenter.uiState.value.isAnalyticsEnabled)
         }
 
     @Test
@@ -118,7 +118,7 @@ class TradeDetailsHeaderPresenterTest : PresentationKoinTestBase() {
             presenter.onViewAttached()
             advanceUntilIdle()
 
-            assertEquals(DirectionEnum.BUY, presenter.directionEnum)
+            assertEquals(DirectionEnum.BUY, presenter.uiState.value.directionEnum)
         }
 
     @Test
@@ -131,18 +131,18 @@ class TradeDetailsHeaderPresenterTest : PresentationKoinTestBase() {
             presenter.onViewAttached()
             advanceUntilIdle()
 
-            assertFalse(presenter.sessionUiState.value.isInMediation)
-            assertNull(presenter.sessionUiState.value.paymentProof)
-            assertNull(presenter.sessionUiState.value.receiverAddress)
+            assertFalse(presenter.uiState.value.session.isInMediation)
+            assertNull(presenter.uiState.value.session.paymentProof)
+            assertNull(presenter.uiState.value.session.receiverAddress)
 
             harness.isInMediationFlow.value = true
             harness.paymentProofFlow.value = "proof-tx"
             harness.bitcoinPaymentDataFlow.value = "bc1qaddr"
             advanceUntilIdle()
 
-            assertTrue(presenter.sessionUiState.value.isInMediation)
-            assertEquals("proof-tx", presenter.sessionUiState.value.paymentProof)
-            assertEquals("bc1qaddr", presenter.sessionUiState.value.receiverAddress)
+            assertTrue(presenter.uiState.value.session.isInMediation)
+            assertEquals("proof-tx", presenter.uiState.value.session.paymentProof)
+            assertEquals("bc1qaddr", presenter.uiState.value.session.receiverAddress)
         }
 
     @Test
@@ -155,11 +155,11 @@ class TradeDetailsHeaderPresenterTest : PresentationKoinTestBase() {
             presenter.onViewAttached()
             advanceUntilIdle()
 
-            assertFalse(presenter.sessionUiState.value.showDetails)
+            assertFalse(presenter.uiState.value.session.showDetails)
             presenter.onAction(TradeDetailsHeaderUiAction.ToggleHeader)
             advanceUntilIdle()
 
-            assertTrue(presenter.sessionUiState.value.showDetails)
+            assertTrue(presenter.uiState.value.session.showDetails)
         }
 
     @Test
@@ -174,11 +174,11 @@ class TradeDetailsHeaderPresenterTest : PresentationKoinTestBase() {
 
             presenter.onAction(TradeDetailsHeaderUiAction.OpenInterruptionConfirmationDialog)
             advanceUntilIdle()
-            assertTrue(presenter.showInterruptionConfirmationDialog.value)
+            assertTrue(presenter.uiState.value.showInterruptionConfirmationDialog)
 
             presenter.onAction(TradeDetailsHeaderUiAction.OpenMediationConfirmationDialog)
             advanceUntilIdle()
-            assertTrue(presenter.showMediationConfirmationDialog.value)
+            assertTrue(presenter.uiState.value.showMediationConfirmationDialog)
         }
 
     @Test
@@ -192,7 +192,7 @@ class TradeDetailsHeaderPresenterTest : PresentationKoinTestBase() {
             presenter.onViewAttached()
             advanceUntilIdle()
 
-            presenter.onInterruptTrade(TradeCloseType.REJECT)
+            presenter.onAction(TradeDetailsHeaderUiAction.ConfirmInterruptTrade(TradeCloseType.REJECT))
             advanceUntilIdle()
 
             coVerify { tradesServiceFacade.rejectTrade("tid") }
@@ -212,7 +212,7 @@ class TradeDetailsHeaderPresenterTest : PresentationKoinTestBase() {
             harness.tradeStateFlow.value = BisqEasyTradeStateEnum.BUYER_SENT_FIAT_SENT_CONFIRMATION
             advanceUntilIdle()
 
-            presenter.onInterruptTrade(TradeCloseType.CANCEL)
+            presenter.onAction(TradeDetailsHeaderUiAction.ConfirmInterruptTrade(TradeCloseType.CANCEL))
             advanceUntilIdle()
 
             coVerify { tradesServiceFacade.cancelTrade("tid") }
@@ -229,7 +229,7 @@ class TradeDetailsHeaderPresenterTest : PresentationKoinTestBase() {
             presenter.onViewAttached()
             advanceUntilIdle()
 
-            presenter.onInterruptTrade(TradeCloseType.REJECT, AnalyticsEvent.Trade.InterruptReason.PRICE_MOVED)
+            presenter.onAction(TradeDetailsHeaderUiAction.ConfirmInterruptTrade(TradeCloseType.REJECT, AnalyticsEvent.Trade.InterruptReason.PRICE_MOVED))
             advanceUntilIdle()
 
             coVerify { tradesServiceFacade.rejectTrade("tid", AnalyticsEvent.Trade.InterruptReason.PRICE_MOVED) }
@@ -250,7 +250,7 @@ class TradeDetailsHeaderPresenterTest : PresentationKoinTestBase() {
             harness.tradeStateFlow.value = BisqEasyTradeStateEnum.BUYER_SENT_FIAT_SENT_CONFIRMATION
             advanceUntilIdle()
 
-            presenter.onInterruptTrade(TradeCloseType.CANCEL, AnalyticsEvent.Trade.InterruptReason.PRICE_MOVED)
+            presenter.onAction(TradeDetailsHeaderUiAction.ConfirmInterruptTrade(TradeCloseType.CANCEL, AnalyticsEvent.Trade.InterruptReason.PRICE_MOVED))
             advanceUntilIdle()
 
             coVerify { tradesServiceFacade.cancelTrade("tid", AnalyticsEvent.Trade.InterruptReason.PRICE_MOVED) }
@@ -269,7 +269,7 @@ class TradeDetailsHeaderPresenterTest : PresentationKoinTestBase() {
             val otherModel = createTradeDetailsHeaderTestHarness(isSeller = true).selectedTrade.value!!
             every { otherModel.tradeId } returns "tid-2"
 
-            presenter.onInterruptTrade(TradeCloseType.REJECT)
+            presenter.onAction(TradeDetailsHeaderUiAction.ConfirmInterruptTrade(TradeCloseType.REJECT))
             // Before the launched action runs: a deep link or notification switched the selection.
             harness.selectedTrade.value = otherModel
             advanceUntilIdle()
@@ -292,7 +292,7 @@ class TradeDetailsHeaderPresenterTest : PresentationKoinTestBase() {
 
             // Something else selected another trade while this one is on screen.
             harness.selectedTrade.value = otherModel
-            presenter.onInterruptTrade(TradeCloseType.REJECT)
+            presenter.onAction(TradeDetailsHeaderUiAction.ConfirmInterruptTrade(TradeCloseType.REJECT))
             advanceUntilIdle()
 
             coVerify(exactly = 1) { tradesServiceFacade.rejectTrade("tid", any()) }
@@ -312,7 +312,7 @@ class TradeDetailsHeaderPresenterTest : PresentationKoinTestBase() {
             val otherModel = createTradeDetailsHeaderTestHarness(isSeller = true).selectedTrade.value!!
 
             harness.selectedTrade.value = otherModel
-            presenter.onOpenMediation()
+            presenter.onAction(TradeDetailsHeaderUiAction.ConfirmOpenMediation)
             advanceUntilIdle()
 
             coVerify(exactly = 1) { mediationServiceFacade.reportToMediator(attachedModel) }
@@ -331,12 +331,12 @@ class TradeDetailsHeaderPresenterTest : PresentationKoinTestBase() {
             // The dialog showed reject, then the trade moved to a cancel phase before the buyer confirmed.
             harness.tradeStateFlow.value = BisqEasyTradeStateEnum.BUYER_SENT_FIAT_SENT_CONFIRMATION
             advanceUntilIdle()
-            presenter.onInterruptTrade(TradeCloseType.REJECT)
+            presenter.onAction(TradeDetailsHeaderUiAction.ConfirmInterruptTrade(TradeCloseType.REJECT))
             advanceUntilIdle()
 
             coVerify(exactly = 0) { tradesServiceFacade.rejectTrade(any(), any()) }
             coVerify(exactly = 0) { tradesServiceFacade.cancelTrade(any(), any()) }
-            assertTrue(presenter.showInterruptionConfirmationDialog.value)
+            assertTrue(presenter.uiState.value.showInterruptionConfirmationDialog)
         }
 
     @Test
@@ -351,12 +351,12 @@ class TradeDetailsHeaderPresenterTest : PresentationKoinTestBase() {
             presenter.onViewAttached()
             advanceUntilIdle()
 
-            presenter.onOpenMediation()
+            presenter.onAction(TradeDetailsHeaderUiAction.ConfirmOpenMediation)
             advanceUntilIdle()
 
             assertEquals(
                 "mobile.takeOffer.noMediatorAvailable.warning".i18n(),
-                presenter.mediationError.value,
+                presenter.uiState.value.mediationError,
             )
         }
 
@@ -372,12 +372,12 @@ class TradeDetailsHeaderPresenterTest : PresentationKoinTestBase() {
             presenter.onViewAttached()
             advanceUntilIdle()
 
-            presenter.onOpenMediation()
+            presenter.onAction(TradeDetailsHeaderUiAction.ConfirmOpenMediation)
             advanceUntilIdle()
 
             assertEquals(
                 "mobile.bisqEasy.tradeState.mediationFailed".i18n(),
-                presenter.mediationError.value,
+                presenter.uiState.value.mediationError,
             )
         }
 
@@ -389,11 +389,11 @@ class TradeDetailsHeaderPresenterTest : PresentationKoinTestBase() {
 
             val presenter = createPresenter()
             // Avoid require(selected != null) — only exercise onOpenMediation without attach
-            presenter.onOpenMediation()
+            presenter.onAction(TradeDetailsHeaderUiAction.ConfirmOpenMediation)
 
             assertEquals(
                 "mobile.bisqEasy.tradeState.mediationFailed".i18n(),
-                presenter.mediationError.value,
+                presenter.uiState.value.mediationError,
             )
         }
 
@@ -407,14 +407,14 @@ class TradeDetailsHeaderPresenterTest : PresentationKoinTestBase() {
             presenter.onViewAttached()
             advanceUntilIdle()
 
-            assertEquals("", presenter.sessionUiState.value.formattedTradeDuration)
+            assertEquals("", presenter.uiState.value.session.formattedTradeDuration)
 
             val takeOfferDate = 1_000_000L
             val completedAt = takeOfferDate + 90_000L
             harness.tradeCompletedDateFlow.value = completedAt
             advanceUntilIdle()
 
-            assertEquals("1 min, 30 sec", presenter.sessionUiState.value.formattedTradeDuration)
+            assertEquals("1 min, 30 sec", presenter.uiState.value.session.formattedTradeDuration)
         }
 
     @Test
@@ -427,8 +427,8 @@ class TradeDetailsHeaderPresenterTest : PresentationKoinTestBase() {
             val presenter = createPresenter()
             presenter.onViewAttached()
             advanceUntilIdle()
-            assertEquals("1 min, 30 sec", presenter.sessionUiState.value.formattedTradeDuration)
-            val shown = presenter.tradeUiState.value
+            assertEquals("1 min, 30 sec", presenter.uiState.value.session.formattedTradeDuration)
+            val shown = presenter.uiState.value.trade
             assertNotNull(shown)
             val other = createTradeDetailsHeaderTestHarness(isSeller = false)
             other.paymentProofFlow.value = "proof-B"
@@ -437,15 +437,15 @@ class TradeDetailsHeaderPresenterTest : PresentationKoinTestBase() {
             // What the header shows is what its reject, cancel and mediation act on.
             harness.selectedTrade.value = other.selectedTrade.value
             advanceUntilIdle()
-            assertEquals(shown, presenter.tradeUiState.value)
-            assertEquals("proof-A", presenter.sessionUiState.value.paymentProof)
-            assertEquals("1 min, 30 sec", presenter.sessionUiState.value.formattedTradeDuration)
+            assertEquals(shown, presenter.uiState.value.trade)
+            assertEquals("proof-A", presenter.uiState.value.session.paymentProof)
+            assertEquals("1 min, 30 sec", presenter.uiState.value.session.formattedTradeDuration)
 
             // Clearing the selection does not clear the header either; detaching does.
             harness.selectedTrade.value = null
             advanceUntilIdle()
-            assertEquals(shown, presenter.tradeUiState.value)
-            assertEquals("1 min, 30 sec", presenter.sessionUiState.value.formattedTradeDuration)
+            assertEquals(shown, presenter.uiState.value.trade)
+            assertEquals("1 min, 30 sec", presenter.uiState.value.session.formattedTradeDuration)
         }
 
     @Test
@@ -462,24 +462,27 @@ class TradeDetailsHeaderPresenterTest : PresentationKoinTestBase() {
 
             presenter.onAction(TradeDetailsHeaderUiAction.OpenInterruptionConfirmationDialog)
             advanceUntilIdle()
-            assertTrue(presenter.showInterruptionConfirmationDialog.value)
+            assertTrue(presenter.uiState.value.showInterruptionConfirmationDialog)
 
-            presenter.onOpenMediation()
+            presenter.onAction(TradeDetailsHeaderUiAction.ConfirmOpenMediation)
             advanceUntilIdle()
-            assertTrue(presenter.mediationError.value.isNotEmpty())
+            assertTrue(
+                presenter.uiState.value.mediationError
+                    .isNotEmpty(),
+            )
 
             presenter.onAction(TradeDetailsHeaderUiAction.ToggleHeader)
             advanceUntilIdle()
-            assertTrue(presenter.sessionUiState.value.showDetails)
+            assertTrue(presenter.uiState.value.session.showDetails)
 
             presenter.onViewUnattaching()
             advanceUntilIdle()
 
-            assertNull(presenter.tradeUiState.value)
-            assertEquals(TradeDetailsHeaderSessionUiState(), presenter.sessionUiState.value)
-            assertFalse(presenter.showInterruptionConfirmationDialog.value)
-            assertFalse(presenter.showMediationConfirmationDialog.value)
-            assertEquals("", presenter.mediationError.value)
-            assertFalse(presenter.sessionUiState.value.showDetails)
+            assertNull(presenter.uiState.value.trade)
+            assertEquals(TradeDetailsHeaderSessionUiState(), presenter.uiState.value.session)
+            assertFalse(presenter.uiState.value.showInterruptionConfirmationDialog)
+            assertFalse(presenter.uiState.value.showMediationConfirmationDialog)
+            assertEquals("", presenter.uiState.value.mediationError)
+            assertFalse(presenter.uiState.value.session.showDetails)
         }
 }

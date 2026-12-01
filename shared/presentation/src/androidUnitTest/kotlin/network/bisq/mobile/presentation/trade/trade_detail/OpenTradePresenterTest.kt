@@ -112,8 +112,8 @@ class OpenTradePresenterTest : PresentationKoinTestBase() {
             createAndInitializePresenter()
             runCurrent()
 
-            assertTrue(presenter.showTradeNotFoundDialog.value)
-            assertNull(presenter.selectedTrade.value)
+            assertTrue(presenter.uiState.value.showTradeNotFoundDialog)
+            assertNull(presenter.uiState.value.trade)
         }
 
     @Test
@@ -126,7 +126,7 @@ class OpenTradePresenterTest : PresentationKoinTestBase() {
             createAndInitializePresenter()
             runCurrent()
 
-            assertTrue(presenter.isTradeOutOfSync.value)
+            assertTrue(presenter.uiState.value.isTradeOutOfSync)
         }
 
     @Test
@@ -140,7 +140,7 @@ class OpenTradePresenterTest : PresentationKoinTestBase() {
             createAndInitializePresenter()
             runCurrent()
 
-            assertFalse(presenter.isTradeOutOfSync.value)
+            assertFalse(presenter.uiState.value.isTradeOutOfSync)
         }
 
     @Test
@@ -148,7 +148,7 @@ class OpenTradePresenterTest : PresentationKoinTestBase() {
         runPresenterTest {
             createPresenter(enabledSegments = setOf(CommunitySegment.DISCUSSIONS))
 
-            assertTrue(presenter.isSupportChannelAvailable.value)
+            assertTrue(presenter.uiState.value.isSupportChannelAvailable)
         }
 
     @Test
@@ -156,7 +156,7 @@ class OpenTradePresenterTest : PresentationKoinTestBase() {
         runPresenterTest {
             createPresenter(enabledSegments = setOf(CommunitySegment.CONTACTS))
 
-            assertFalse(presenter.isSupportChannelAvailable.value)
+            assertFalse(presenter.uiState.value.isSupportChannelAvailable)
         }
 
     @Test
@@ -164,7 +164,7 @@ class OpenTradePresenterTest : PresentationKoinTestBase() {
         runPresenterTest {
             createPresenter()
 
-            presenter.onOpenSupportChannel()
+            presenter.onAction(OpenTradeUiAction.OnOpenSupportChannel)
             runCurrent()
 
             val setup = slot<NavOptionsBuilder.() -> Unit>()
@@ -184,12 +184,12 @@ class OpenTradePresenterTest : PresentationKoinTestBase() {
 
             createAndInitializePresenter()
             runCurrent()
-            assertTrue(presenter.isTradeOutOfSync.value)
+            assertTrue(presenter.uiState.value.isTradeOutOfSync)
 
             harness.tradeStateFlow.value = BisqEasyTradeStateEnum.REJECTED
             runCurrent()
 
-            assertFalse(presenter.isTradeOutOfSync.value)
+            assertFalse(presenter.uiState.value.isTradeOutOfSync)
         }
 
     @Test
@@ -200,12 +200,12 @@ class OpenTradePresenterTest : PresentationKoinTestBase() {
 
             createAndInitializePresenter()
             runCurrent()
-            assertTrue(presenter.isTradeOutOfSync.value)
+            assertTrue(presenter.uiState.value.isTradeOutOfSync)
 
             presenter.onViewUnattaching()
             runCurrent()
 
-            assertFalse(presenter.isTradeOutOfSync.value)
+            assertFalse(presenter.uiState.value.isTradeOutOfSync)
         }
 
     /**
@@ -221,11 +221,64 @@ class OpenTradePresenterTest : PresentationKoinTestBase() {
 
             createAndInitializePresenter()
             runCurrent()
-            assertTrue(presenter.tradeAbortedBoxVisible.value)
+            assertTrue(presenter.uiState.value.isTradeAbortedBoxVisible)
 
             presenter.initialize("other", ScrollState(0), scrollScope!!)
 
-            assertFalse(presenter.tradeAbortedBoxVisible.value)
-            assertFalse(presenter.tradeProcessBoxVisible.value)
+            assertFalse(presenter.uiState.value.isTradeAbortedBoxVisible)
+            assertFalse(presenter.uiState.value.isTradeProcessBoxVisible)
+        }
+
+    @Test
+    fun `dismissing the not found dialog closes it and navigates back`() =
+        runPresenterTest {
+            givenOpenTrades()
+            createAndInitializePresenter()
+            runCurrent()
+            assertTrue(presenter.uiState.value.showTradeNotFoundDialog)
+
+            presenter.onAction(OpenTradeUiAction.OnDismissTradeNotFoundDialog)
+            runCurrent()
+
+            assertFalse(presenter.uiState.value.showTradeNotFoundDialog)
+            verify { navigationManager.navigateBack(any()) }
+        }
+
+    @Test
+    fun `pressing back navigates back`() =
+        runPresenterTest {
+            createPresenter()
+
+            presenter.onAction(OpenTradeUiAction.OnBackPressed)
+            runCurrent()
+
+            verify { navigationManager.navigateBack(any()) }
+        }
+
+    @Test
+    fun `opening the chat navigates to the resolved trade's chat`() =
+        runPresenterTest {
+            val harness = createTradeDetailsHeaderTestHarness(isSeller = false)
+            givenOpenTrades(harness.selectedTrade.value!!)
+            createAndInitializePresenter()
+            runCurrent()
+
+            presenter.onAction(OpenTradeUiAction.OnOpenChat)
+            runCurrent()
+
+            verify { navigationManager.navigate(NavRoute.TradeChat("tid"), any(), any()) }
+        }
+
+    @Test
+    fun `opening and dismissing the undo ignore dialog toggles its visibility`() =
+        runPresenterTest {
+            createPresenter()
+            assertFalse(presenter.uiState.value.showUndoIgnoreDialog)
+
+            presenter.onAction(OpenTradeUiAction.OnOpenUndoIgnoreDialog)
+            assertTrue(presenter.uiState.value.showUndoIgnoreDialog)
+
+            presenter.onAction(OpenTradeUiAction.OnDismissUndoIgnoreDialog)
+            assertFalse(presenter.uiState.value.showUndoIgnoreDialog)
         }
 }

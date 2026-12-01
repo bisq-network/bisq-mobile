@@ -31,6 +31,8 @@ import network.bisq.mobile.presentation.common.ui.components.molecules.inputfiel
 import network.bisq.mobile.presentation.common.ui.security.SecureScreenEffect
 import network.bisq.mobile.presentation.common.ui.theme.BisqTheme
 import network.bisq.mobile.presentation.common.ui.utils.RememberPresenterLifecycle
+import network.bisq.mobile.presentation.trade.trade_detail.states.common.MainChain3bUiAction
+import network.bisq.mobile.presentation.trade.trade_detail.states.common.MainChain3bUiState
 import network.bisq.mobile.presentation.trade.trade_detail.states.common.TxConfirmationState.CONFIRMED
 import network.bisq.mobile.presentation.trade.trade_detail.states.common.TxConfirmationState.FAILED
 import network.bisq.mobile.presentation.trade.trade_detail.states.common.TxConfirmationState.IDLE
@@ -44,18 +46,31 @@ fun BuyerStateMainChain3b(
     RememberPresenterLifecycle(presenter)
     SecureScreenEffect()
 
-    val selectedTrade by presenter.selectedTrade.collectAsState()
-
-    val tradeItemModel = selectedTrade ?: return
-    val confirmationState by presenter.txConfirmationState.collectAsState()
-    val btcBalance by presenter.balanceFromTx.collectAsState()
-    val buttonText by presenter.buttonText.collectAsState()
-    val explorerRequestError by presenter.errorMessage.collectAsState()
-    val blockExplorer by presenter.blockExplorer.collectAsState()
-    val txId = tradeItemModel.bisqEasyTradeModel.paymentProof.value ?: "data.na".i18n()
-    val skip by presenter.skip.collectAsState()
-    val amountNotMatchingDialogText by presenter.amountNotMatchingDialogText.collectAsState()
+    val uiState by presenter.uiState.collectAsState()
     val isCompleteTradeEnabled by presenter.isCompleteTradeEnabled.collectAsState()
+
+    BuyerStateMainChain3bContent(
+        uiState = uiState,
+        isCompleteTradeEnabled = isCompleteTradeEnabled,
+        onAction = presenter::onAction,
+    )
+}
+
+@Composable
+fun BuyerStateMainChain3bContent(
+    uiState: MainChain3bUiState,
+    isCompleteTradeEnabled: Boolean,
+    onAction: (MainChain3bUiAction) -> Unit,
+) {
+    val tradeItemModel = uiState.trade ?: return
+    val confirmationState = uiState.txConfirmationState
+    val btcBalance = uiState.balanceFromTx
+    val buttonText = uiState.buttonText
+    val explorerRequestError = uiState.errorMessage
+    val blockExplorer = uiState.blockExplorer
+    val txId = tradeItemModel.bisqEasyTradeModel.paymentProof.value ?: "data.na".i18n()
+    val skip = uiState.skip
+    val amountNotMatchingDialogText = uiState.amountNotMatchingDialogText
 
     val role = if (tradeItemModel.bisqEasyTradeModel.isBuyer) "buyer" else "seller"
     val waitingText =
@@ -155,7 +170,7 @@ fun BuyerStateMainChain3b(
                     )
                 },
                 type = if (skip) BisqButtonType.Grey else BisqButtonType.Default,
-                onClick = { presenter.onCtaClick() },
+                onClick = { onAction(MainChain3bUiAction.OnCtaClick) },
                 disabled = !isCompleteTradeEnabled,
             )
         }
@@ -169,8 +184,8 @@ fun BuyerStateMainChain3b(
                 dismissButtonText = "action.close".i18n(),
                 verticalButtonPlacement = true,
                 confirmButtonLoading = !isCompleteTradeEnabled,
-                onConfirm = { presenter.onCompleteTrade() },
-                onDismiss = { presenter.onAmountNotMatchingDialogDismiss() },
+                onConfirm = { onAction(MainChain3bUiAction.OnCompleteTrade) },
+                onDismiss = { onAction(MainChain3bUiAction.OnAmountNotMatchingDialogDismiss) },
             )
         }
     }

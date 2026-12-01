@@ -25,7 +25,8 @@ import network.bisq.mobile.presentation.common.ui.base.BasePresenter
 import network.bisq.mobile.presentation.common.ui.error.GenericErrorHandler
 import network.bisq.mobile.presentation.main.MainPresenter
 
-abstract class State4Presenter(
+/** The completed trade, for either role: the labels follow the role this user had in the trade. */
+class State4Presenter(
     mainPresenter: MainPresenter,
     private val tradesServiceFacade: TradesServiceFacade,
     private val tradeReadStateRepository: TradeReadStateRepository,
@@ -51,8 +52,8 @@ abstract class State4Presenter(
             _uiState.update {
                 it.copy(
                     trade = trade,
-                    myDirectionLabel = resolveMyDirectionLabel(),
-                    myOutcomeLabel = resolveMyOutcomeLabel(),
+                    myDirectionLabel = myDirectionLabel(trade.bisqEasyTradeModel.isSeller),
+                    myOutcomeLabel = myOutcomeLabel(trade.bisqEasyTradeModel.isSeller),
                 )
             }
             // Reaching state 4 IS trade completion: from here on this profile is a veteran,
@@ -160,7 +161,17 @@ abstract class State4Presenter(
         }
     }
 
-    protected abstract fun resolveMyDirectionLabel(): String
+    private fun myDirectionLabel(isSeller: Boolean): String =
+        if (isSeller) {
+            "bisqEasy.tradeCompleted.header.myDirection.seller".i18n() // I sold
+        } else {
+            "bisqEasy.tradeCompleted.header.myDirection.buyer".i18n() // I bought
+        }
 
-    protected abstract fun resolveMyOutcomeLabel(): String
+    private fun myOutcomeLabel(isSeller: Boolean): String =
+        if (isSeller) {
+            "bisqEasy.tradeCompleted.header.myOutcome.seller".i18n() // I received
+        } else {
+            "bisqEasy.tradeCompleted.header.myOutcome.buyer".i18n() // I paid
+        }
 }

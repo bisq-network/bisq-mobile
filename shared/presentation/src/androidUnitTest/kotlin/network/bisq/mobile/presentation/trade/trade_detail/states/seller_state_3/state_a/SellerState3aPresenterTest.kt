@@ -32,14 +32,14 @@ class SellerState3aPresenterTest : PresentationKoinTestBase() {
         runTest {
             val presenter = SellerState3aPresenter(mainPresenter, tradesServiceFacade)
             presenter.onViewAttached()
-            presenter.onPaymentProofInput("tx-id-123", isValid = true)
+            presenter.onAction(SellerState3aUiAction.OnPaymentProofInput("tx-id-123", isValid = true))
             coEvery { tradesServiceFacade.sellerConfirmBtcSent("trade-1", any()) } coAnswers {
                 delay(Long.MAX_VALUE)
                 Result.success(Unit)
             }
 
-            presenter.confirmSend()
-            presenter.confirmSend()
+            presenter.onAction(SellerState3aUiAction.OnConfirmSend)
+            presenter.onAction(SellerState3aUiAction.OnConfirmSend)
             advanceUntilIdle()
 
             coVerify(exactly = 1) { tradesServiceFacade.sellerConfirmBtcSent("trade-1", "tx-id-123") }
@@ -51,11 +51,11 @@ class SellerState3aPresenterTest : PresentationKoinTestBase() {
         runTest {
             val presenter = SellerState3aPresenter(mainPresenter, tradesServiceFacade)
             presenter.onViewAttached()
-            presenter.onPaymentProofInput("tx-id-123", isValid = true)
+            presenter.onAction(SellerState3aUiAction.OnPaymentProofInput("tx-id-123", isValid = true))
             coEvery { tradesServiceFacade.sellerConfirmBtcSent("trade-1", any()) } returns
                 Result.failure(RuntimeException("confirm failed"))
 
-            presenter.confirmSend()
+            presenter.onAction(SellerState3aUiAction.OnConfirmSend)
             advanceUntilIdle()
 
             assertTrue(presenter.isConfirmSendEnabled.value)
@@ -66,13 +66,13 @@ class SellerState3aPresenterTest : PresentationKoinTestBase() {
         runTest {
             val presenter = SellerState3aPresenter(mainPresenter, tradesServiceFacade)
             presenter.onViewAttached()
-            assertFalse(presenter.isQrSheetVisible.value)
+            assertFalse(presenter.uiState.value.isQrSheetVisible)
 
-            presenter.onShowQr()
-            assertTrue(presenter.isQrSheetVisible.value)
+            presenter.onAction(SellerState3aUiAction.OnShowQr)
+            assertTrue(presenter.uiState.value.isQrSheetVisible)
 
-            presenter.onCloseQr()
-            assertFalse(presenter.isQrSheetVisible.value)
+            presenter.onAction(SellerState3aUiAction.OnCloseQr)
+            assertFalse(presenter.uiState.value.isQrSheetVisible)
         }
 
     @Test
@@ -81,13 +81,13 @@ class SellerState3aPresenterTest : PresentationKoinTestBase() {
             val presenter = SellerState3aPresenter(mainPresenter, tradesServiceFacade)
             presenter.onViewAttached()
             val uri = "lightning:lnbc2500u1pvjluezpp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypq"
-            presenter.onShowQr()
+            presenter.onAction(SellerState3aUiAction.OnShowQr)
 
-            presenter.onOpenInWallet(uri)
+            presenter.onAction(SellerState3aUiAction.OnOpenInWallet(uri))
             advanceUntilIdle()
 
             // The error snackbar lives in the activity window, which the sheet would cover.
-            assertFalse(presenter.isQrSheetVisible.value)
+            assertFalse(presenter.uiState.value.isQrSheetVisible)
             coVerify(exactly = 1) { mainPresenter.navigateToUrlWithLauncher(uri) }
         }
 
@@ -96,10 +96,10 @@ class SellerState3aPresenterTest : PresentationKoinTestBase() {
         runTest {
             val presenter = SellerState3aPresenter(mainPresenter, tradesServiceFacade)
             presenter.onViewAttached()
-            presenter.onPaymentProofInput("tx-id-123", isValid = true)
+            presenter.onAction(SellerState3aUiAction.OnPaymentProofInput("tx-id-123", isValid = true))
             coEvery { tradesServiceFacade.sellerConfirmBtcSent(any(), any()) } returns Result.success(Unit)
 
-            presenter.confirmSend()
+            presenter.onAction(SellerState3aUiAction.OnConfirmSend)
             // Before the launched action runs: a deep link or notification switched the selection.
             selectedTrade.value = tradeWithId("trade-2")
             advanceUntilIdle()
@@ -113,18 +113,53 @@ class SellerState3aPresenterTest : PresentationKoinTestBase() {
         runTest {
             val presenter = SellerState3aPresenter(mainPresenter, tradesServiceFacade)
             presenter.onViewAttached()
-            presenter.onPaymentProofInput("tx-id-123", isValid = true)
+            presenter.onAction(SellerState3aUiAction.OnPaymentProofInput("tx-id-123", isValid = true))
             coEvery { tradesServiceFacade.sellerConfirmBtcSent(any(), any()) } returns Result.success(Unit)
 
             // Something else selected another trade while this one is on screen.
             selectedTrade.value = tradeWithId("trade-2")
-            presenter.confirmSend()
+            presenter.onAction(SellerState3aUiAction.OnConfirmSend)
             advanceUntilIdle()
 
             coVerify(exactly = 1) { tradesServiceFacade.sellerConfirmBtcSent("trade-1", "tx-id-123") }
             coVerify(exactly = 0) { tradesServiceFacade.sellerConfirmBtcSent("trade-2", any()) }
             // The amount and payout address on screen are the confirmed trade's.
-            assertEquals("trade-1", presenter.trade.value?.tradeId)
+            assertEquals(
+                "trade-1",
+                presenter.uiState.value.trade
+                    ?.tradeId,
+            )
+        }
+
+    @Test
+    fun `confirming an on-chain proof that failed validation asks first and a dismiss hides the dialog`() =
+        runTest {
+            val presenter = SellerState3aPresenter(mainPresenter, tradesServiceFacade)
+            presenter.onViewAttached()
+            presenter.onAction(SellerState3aUiAction.OnPaymentProofInput("not-a-tx", isValid = false))
+
+            presenter.onAction(SellerState3aUiAction.OnConfirmedBtcSent)
+            advanceUntilIdle()
+
+            assertTrue(presenter.uiState.value.showInvalidAddressDialog)
+            coVerify(exactly = 0) { tradesServiceFacade.sellerConfirmBtcSent(any(), any()) }
+
+            presenter.onAction(SellerState3aUiAction.OnDismissInvalidAddressDialog)
+
+            assertFalse(presenter.uiState.value.showInvalidAddressDialog)
+        }
+
+    @Test
+    fun `the confirm button needs a proof on-chain but not on lightning`() =
+        runTest {
+            val presenter = SellerState3aPresenter(mainPresenter, tradesServiceFacade)
+            presenter.onViewAttached()
+            assertFalse(presenter.uiState.value.isConfirmButtonEnabled)
+
+            presenter.onAction(SellerState3aUiAction.OnPaymentProofInput("  tx-id  ", isValid = true))
+
+            assertEquals("tx-id", presenter.uiState.value.paymentProof)
+            assertTrue(presenter.uiState.value.isConfirmButtonEnabled)
         }
 
     private fun tradeWithId(id: String): TradeItemPresentationModel = mockk(relaxed = true) { every { tradeId } returns id }

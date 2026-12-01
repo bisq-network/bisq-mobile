@@ -1,11 +1,30 @@
 package network.bisq.mobile.presentation.trade.trade_detail
 
 import network.bisq.mobile.data.replicated.common.network.TransportTypeEnum
+import network.bisq.mobile.data.replicated.offer.DirectionEnum
 import network.bisq.mobile.data.replicated.presentation.open_trades.TradeItemPresentationModel
 import network.bisq.mobile.data.replicated.user.profile.UserProfileVO
 import network.bisq.mobile.data.replicated.user.reputation.ReputationScoreVO
 import network.bisq.mobile.domain.formatters.PriceSpecFormatter
 import network.bisq.mobile.i18n.i18n
+
+/**
+ * State of the trade header and the dialogs it opens. [trade] is null until the header has bound the trade
+ * selected when it attached. The interrupt and mediation buttons' enabled flags are guards and stay separate
+ * flows on the presenter.
+ */
+data class TradeDetailsHeaderUiState(
+    val trade: TradeDetailsHeaderTradeUiState? = null,
+    val session: TradeDetailsHeaderSessionUiState = TradeDetailsHeaderSessionUiState(),
+    val directionEnum: DirectionEnum = DirectionEnum.BUY,
+    val tradeCloseType: TradeDetailsHeaderPresenter.TradeCloseType? = null,
+    val showInterruptionConfirmationDialog: Boolean = false,
+    val showMediationConfirmationDialog: Boolean = false,
+    val mediationError: String = "",
+    // Gates the interrupt-reason chips: asking "why?" when the answer feeds analytics the user
+    // declined would be dishonest. Defaults to false - never show until proven opted-in.
+    val isAnalyticsEnabled: Boolean = false,
+)
 
 data class TradeDetailsHeaderTradeUiState(
     val directionalTitle: String,

@@ -29,13 +29,12 @@ import network.bisq.mobile.presentation.common.ui.components.molecules.PreviewTo
 import network.bisq.mobile.presentation.main.MainPresenter
 import network.bisq.mobile.presentation.trade.trade_detail.states.buyer_state_1.state_a.BuyerState1aPresenter
 import network.bisq.mobile.presentation.trade.trade_detail.states.buyer_state_1.state_a.BuyerState1aUiState
-import network.bisq.mobile.presentation.trade.trade_detail.states.buyer_state_2.state_b.BuyerState2bPresenter
-import network.bisq.mobile.presentation.trade.trade_detail.states.buyer_state_3.state_a.BuyerState3aPresenter
-import network.bisq.mobile.presentation.trade.trade_detail.states.buyer_state_4.BuyerState4Presenter
+import network.bisq.mobile.presentation.trade.trade_detail.states.common.State4Presenter
 import network.bisq.mobile.presentation.trade.trade_detail.states.common.State4UiState
 import network.bisq.mobile.presentation.trade.trade_detail.states.common.TradeStatesProvider
+import network.bisq.mobile.presentation.trade.trade_detail.states.common.TradeWaitingStepPresenter
 import network.bisq.mobile.presentation.trade.trade_detail.states.seller_state_3.state_a.SellerState3aPresenter
-import network.bisq.mobile.presentation.trade.trade_detail.states.seller_state_4.SellerState4Presenter
+import network.bisq.mobile.presentation.trade.trade_detail.states.seller_state_3.state_a.SellerState3aUiState
 import network.bisq.mobile.test.fixtures.testCommunityHubService
 import network.bisq.mobile.test.mocks.SettingsRepositoryMock
 import network.bisq.mobile.test.presentation.compose.PresentationKoinComposeTestBase
@@ -116,7 +115,7 @@ class OpenTradeScreenTradeSwitchUiTest : PresentationKoinComposeTestBase() {
         assertEquals(TRADE_A, tradesServiceFacade.selectedTrade.value?.tradeId)
 
         // The user opens the cancel dialog on trade A.
-        headerPresenter.onOpenInterruptionConfirmationDialog()
+        headerPresenter.onAction(TradeDetailsHeaderUiAction.OpenInterruptionConfirmationDialog)
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText(cancelWarning).assertExists()
 
@@ -134,43 +133,41 @@ class OpenTradeScreenTradeSwitchUiTest : PresentationKoinComposeTestBase() {
     fun `after the screen switches from trade A to trade B the trade flow shows trade B's step`() {
         var routeTradeId by mutableStateOf(TRADE_A)
         setTestContent { OpenTradeScreen(routeTradeId) }
-        assertEquals(TradeFlowPresenter.TradePhaseState.BUYER_STATE2B, openTradePresenter.tradeFlowPresenter.tradePhaseState.value)
+        assertEquals(TradeFlowPresenter.TradePhaseState.BUYER_STATE2B, openTradePresenter.tradeFlowPresenter.uiState.value.phase)
 
         routeTradeId = TRADE_B
         composeTestRule.waitForIdle()
 
-        assertEquals(TRADE_B, openTradePresenter.selectedTrade.value?.tradeId)
+        assertEquals(
+            TRADE_B,
+            openTradePresenter.uiState.value.trade
+                ?.tradeId,
+        )
         assertEquals(
             TradeFlowPresenter.TradePhaseState.BUYER_STATE3A,
-            openTradePresenter.tradeFlowPresenter.tradePhaseState.value,
+            openTradePresenter.tradeFlowPresenter.uiState.value.phase,
             "the trade flow still follows trade A while the screen shows trade B",
         )
     }
 
     /**
-     * Step presenters are stubs: these tests are about which trade the screen and its flow are bound to,
+     * Step presenters are stubs, except the display-only ones that follow the selected trade: these tests are about which trade the screen and its flow are bound to,
      * not what a step renders. Each step stub shows the trade its pane is handed.
      */
     private fun tradeStatesProvider(): TradeStatesProvider {
-        val buyerState2b = mockk<BuyerState2bPresenter>(relaxed = true)
-        every { buyerState2b.selectedTrade } returns tradesServiceFacade.selectedTrade
-        val buyerState3a = mockk<BuyerState3aPresenter>(relaxed = true)
-        every { buyerState3a.selectedTrade } returns tradesServiceFacade.selectedTrade
+        val buyerState2b = TradeWaitingStepPresenter(mainPresenter, tradesServiceFacade)
+        val buyerState3a = TradeWaitingStepPresenter(mainPresenter, tradesServiceFacade)
         val buyerState1a = mockk<BuyerState1aPresenter>(relaxed = true)
         every { buyerState1a.uiState } returns MutableStateFlow(BuyerState1aUiState())
         val sellerState3a = mockk<SellerState3aPresenter>(relaxed = true)
-        every { sellerState3a.showInvalidAddressDialog } returns MutableStateFlow(false)
-        every { sellerState3a.isLightning } returns MutableStateFlow(true)
-        val buyerState4 = mockk<BuyerState4Presenter>(relaxed = true)
-        every { buyerState4.uiState } returns MutableStateFlow(State4UiState())
-        val sellerState4 = mockk<SellerState4Presenter>(relaxed = true)
-        every { sellerState4.uiState } returns MutableStateFlow(State4UiState())
+        every { sellerState3a.uiState } returns MutableStateFlow(SellerState3aUiState(showInvalidAddressDialog = false, isLightning = true))
+        val state4 = mockk<State4Presenter>(relaxed = true)
+        every { state4.uiState } returns MutableStateFlow(State4UiState())
 
         val provider = mockk<TradeStatesProvider>(relaxed = true)
         every { provider.buyerState1aPresenter } returns buyerState1a
         every { provider.sellerState3aPresenter } returns sellerState3a
-        every { provider.buyerState4Presenter } returns buyerState4
-        every { provider.sellerState4Presenter } returns sellerState4
+        every { provider.state4Presenter } returns state4
         every { provider.presenterForPhase(TradeFlowPresenter.TradePhaseState.BUYER_STATE2B) } returns buyerState2b
         every { provider.presenterForPhase(TradeFlowPresenter.TradePhaseState.BUYER_STATE3A) } returns buyerState3a
         return provider

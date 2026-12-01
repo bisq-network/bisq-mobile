@@ -35,8 +35,8 @@ class SellerState2bPresenterTest : PresentationKoinTestBase() {
                 Result.success(Unit)
             }
 
-            presenter.onConfirmFiatReceipt()
-            presenter.onConfirmFiatReceipt()
+            presenter.onAction(SellerState2bUiAction.OnConfirmFiatReceipt)
+            presenter.onAction(SellerState2bUiAction.OnConfirmFiatReceipt)
             advanceUntilIdle()
 
             coVerify(exactly = 1) { tradesServiceFacade.sellerConfirmFiatReceipt("trade-1") }
@@ -50,7 +50,7 @@ class SellerState2bPresenterTest : PresentationKoinTestBase() {
             coEvery { tradesServiceFacade.sellerConfirmFiatReceipt("trade-1") } returns
                 Result.failure(RuntimeException("failed"))
 
-            presenter.onConfirmFiatReceipt()
+            presenter.onAction(SellerState2bUiAction.OnConfirmFiatReceipt)
             advanceUntilIdle()
 
             assertTrue(presenter.isConfirmFiatReceiptEnabled.value)
@@ -62,7 +62,7 @@ class SellerState2bPresenterTest : PresentationKoinTestBase() {
             val presenter = SellerState2bPresenter(mainPresenter, tradesServiceFacade)
             coEvery { tradesServiceFacade.sellerConfirmFiatReceipt(any()) } returns Result.success(Unit)
 
-            presenter.onConfirmFiatReceipt()
+            presenter.onAction(SellerState2bUiAction.OnConfirmFiatReceipt)
             // Before the launched action runs: a deep link or notification switched the selection.
             selectedTrade.value = tradeWithId("trade-2")
             advanceUntilIdle()

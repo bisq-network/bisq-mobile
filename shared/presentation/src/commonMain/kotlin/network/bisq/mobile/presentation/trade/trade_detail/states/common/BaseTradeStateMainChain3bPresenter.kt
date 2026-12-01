@@ -4,6 +4,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import network.bisq.mobile.data.replicated.common.monetary.CoinVOFactory
 import network.bisq.mobile.data.replicated.common.monetary.CoinVOFactory.from
@@ -23,30 +24,8 @@ abstract class BaseTradeStateMainChain3bPresenter(
     private val tradesServiceFacade: TradesServiceFacade,
     private val explorerServiceFacade: ExplorerServiceFacade,
 ) : BasePresenter(mainPresenter) {
-    val selectedTrade: StateFlow<TradeItemPresentationModel?> get() = tradesServiceFacade.selectedTrade
-
-    private val _buttonText: MutableStateFlow<String> = MutableStateFlow(EMPTY_STRING)
-    val buttonText: StateFlow<String> = _buttonText.asStateFlow()
-
-    private val _txConfirmationState: MutableStateFlow<TxConfirmationState> =
-        MutableStateFlow(TxConfirmationState.IDLE)
-    val txConfirmationState: StateFlow<TxConfirmationState> = _txConfirmationState.asStateFlow()
-
-    private val _blockExplorer: MutableStateFlow<String> = MutableStateFlow(EMPTY_STRING)
-    val blockExplorer: StateFlow<String> = _blockExplorer.asStateFlow()
-
-    private val _balanceFromTx: MutableStateFlow<String> = MutableStateFlow(EMPTY_STRING)
-    val balanceFromTx: StateFlow<String> = _balanceFromTx.asStateFlow()
-
-    private val _errorMessage: MutableStateFlow<String?> = MutableStateFlow(null)
-    val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
-
-    private val _skip: MutableStateFlow<Boolean> = MutableStateFlow(false)
-    val skip: StateFlow<Boolean> = _skip.asStateFlow()
-
-    private val _amountNotMatchingDialogText: MutableStateFlow<String?> =
-        MutableStateFlow(null)
-    val amountNotMatchingDialogText: StateFlow<String?> = _amountNotMatchingDialogText.asStateFlow()
+    private val _uiState = MutableStateFlow(MainChain3bUiState(trade = tradesServiceFacade.selectedTrade.value))
+    val uiState: StateFlow<MainChain3bUiState> = _uiState.asStateFlow()
 
     private val _isCompleteTradeEnabled = MutableStateFlow(true)
     val isCompleteTradeEnabled: StateFlow<Boolean> = _isCompleteTradeEnabled.asStateFlow()
@@ -70,36 +49,50 @@ abstract class BaseTradeStateMainChain3bPresenter(
     override fun onViewAttached() {
         super.onViewAttached()
         openTradeItemModel = tradesServiceFacade.selectedTrade.value
-        if (txConfirmationState.value == TxConfirmationState.CONFIRMED) {
-            _buttonText.value = "bisqEasy.tradeState.info.phase3b.button.next".i18n()
+        presenterScope.launch {
+            tradesServiceFacade.selectedTrade.collect { trade -> _uiState.update { it.copy(trade = trade) } }
+        }
+        if (_uiState.value.txConfirmationState == TxConfirmationState.CONFIRMED) {
+            _uiState.update { it.copy(buttonText = "bisqEasy.tradeState.info.phase3b.button.next".i18n()) }
         } else {
-            _buttonText.value = "bisqEasy.tradeState.info.phase3b.button.skip".i18n()
-            _skip.value = true
+            _uiState.update { it.copy(buttonText = "bisqEasy.tradeState.info.phase3b.button.skip".i18n(), skip = true) }
         }
 
-        if (txConfirmationState.value == TxConfirmationState.IDLE) {
+        if (_uiState.value.txConfirmationState == TxConfirmationState.IDLE) {
             requestTx()
         }
     }
 
     override fun onViewUnattaching() {
-        _buttonText.value = EMPTY_STRING
-        _txConfirmationState.value = TxConfirmationState.IDLE
-        _blockExplorer.value = EMPTY_STRING
-        _balanceFromTx.value = EMPTY_STRING
-        _errorMessage.value = null
+        _uiState.update {
+            it.copy(
+                buttonText = EMPTY_STRING,
+                txConfirmationState = TxConfirmationState.IDLE,
+                blockExplorer = EMPTY_STRING,
+                balanceFromTx = EMPTY_STRING,
+                errorMessage = null,
+            )
+        }
         openTradeItemModel = null
         txAmount = null
         txAmountFormatted = null
         super.onViewUnattaching()
     }
 
-    fun onCtaClick() {
+    fun onAction(action: MainChain3bUiAction) {
+        when (action) {
+            MainChain3bUiAction.OnCtaClick -> onCtaClick()
+            MainChain3bUiAction.OnAmountNotMatchingDialogDismiss -> _uiState.update { it.copy(amountNotMatchingDialogText = null) }
+            MainChain3bUiAction.OnCompleteTrade -> completeTrade()
+        }
+    }
+
+    private fun onCtaClick() {
         val tradeAmount = openTradeItemModel?.tradeAmount
         if (txAmount != null && tradeAmount != null && txAmount != tradeAmount) {
             val errorText = getAmountNotMatchingDialogText()
             if (errorText != null) {
-                _amountNotMatchingDialogText.value = errorText
+                _uiState.update { it.copy(amountNotMatchingDialogText = errorText) }
                 return
             }
         }
@@ -121,14 +114,6 @@ abstract class BaseTradeStateMainChain3bPresenter(
         } else {
             null
         }
-    }
-
-    fun onAmountNotMatchingDialogDismiss() {
-        _amountNotMatchingDialogText.value = null
-    }
-
-    fun onCompleteTrade() {
-        completeTrade()
     }
 
     private fun completeTrade() {
@@ -153,7 +138,7 @@ abstract class BaseTradeStateMainChain3bPresenter(
     }
 
     private fun requestTx() {
-        if (txConfirmationState.value == TxConfirmationState.REQUEST_STARTED) {
+        if (_uiState.value.txConfirmationState == TxConfirmationState.REQUEST_STARTED) {
             return
         }
         val openTradeItemModel = openTradeItemModel ?: return
@@ -164,14 +149,11 @@ abstract class BaseTradeStateMainChain3bPresenter(
             return
         }
 
-        _blockExplorer.value = EMPTY_STRING
+        _uiState.update { it.copy(blockExplorer = EMPTY_STRING) }
         presenterScope.launch {
             val result = explorerServiceFacade.getSelectedBlockExplorer()
-            if (result.isSuccess) {
-                _blockExplorer.value = result.getOrThrow()
-            } else {
-                _blockExplorer.value = "data.na".i18n()
-            }
+            val blockExplorer = if (result.isSuccess) result.getOrThrow() else "data.na".i18n()
+            _uiState.update { it.copy(blockExplorer = blockExplorer) }
         }
 
         doRequestTx(txId, address, openTradeItemModel)
@@ -182,18 +164,26 @@ abstract class BaseTradeStateMainChain3bPresenter(
         address: String,
         openTradeItemModel: TradeItemPresentationModel,
     ) {
-        _txConfirmationState.value = TxConfirmationState.REQUEST_STARTED
-        _errorMessage.value = null
-        _balanceFromTx.value = EMPTY_STRING
+        _uiState.update {
+            it.copy(
+                txConfirmationState = TxConfirmationState.REQUEST_STARTED,
+                errorMessage = null,
+                balanceFromTx = EMPTY_STRING,
+            )
+        }
         presenterScope.launch {
             val explorerResult = explorerServiceFacade.requestTx(txId, address)
 
             if (explorerResult.isSuccess) {
                 if (explorerResult.isConfirmed) {
-                    _txConfirmationState.value = TxConfirmationState.CONFIRMED
-                    _buttonText.value = "bisqEasy.tradeState.info.phase3b.button.next".i18n()
+                    _uiState.update {
+                        it.copy(
+                            txConfirmationState = TxConfirmationState.CONFIRMED,
+                            buttonText = "bisqEasy.tradeState.info.phase3b.button.next".i18n(),
+                        )
+                    }
                 } else {
-                    _txConfirmationState.value = TxConfirmationState.IN_MEMPOOL
+                    _uiState.update { it.copy(txConfirmationState = TxConfirmationState.IN_MEMPOOL) }
 
                     // We request again after 20 seconds.
                     // As its presenterScope it will get canceled when presenter is deactivated.
@@ -216,30 +206,32 @@ abstract class BaseTradeStateMainChain3bPresenter(
                                 useLowPrecision = false,
                                 withCode = true,
                             )
-                        _balanceFromTx.value = txAmountFormatted ?: EMPTY_STRING
+                        _uiState.update { it.copy(balanceFromTx = txAmountFormatted ?: EMPTY_STRING) }
 
                         if (transactionAmount != openTradeItemModel.tradeAmount) {
-                            _errorMessage.value =
-                                "bisqEasy.tradeState.info.phase3b.balance.invalid.amountNotMatching".i18n()
+                            setErrorMessage("bisqEasy.tradeState.info.phase3b.balance.invalid.amountNotMatching".i18n())
                         }
                     }
                 } else if (outputValues.isEmpty()) {
-                    _errorMessage.value =
-                        "bisqEasy.tradeState.info.phase3b.balance.invalid.noOutputsForAddress".i18n()
+                    setErrorMessage("bisqEasy.tradeState.info.phase3b.balance.invalid.noOutputsForAddress".i18n())
                 } else {
                     // Not expected use case and not further handled. User should look up in explorer to validate tx
-                    _errorMessage.value =
-                        "bisqEasy.tradeState.info.phase3b.balance.invalid.multipleOutputsForAddress".i18n()
+                    setErrorMessage("bisqEasy.tradeState.info.phase3b.balance.invalid.multipleOutputsForAddress".i18n())
                 }
             } else {
-                _txConfirmationState.value = TxConfirmationState.FAILED
-                _errorMessage.value =
+                _uiState.update { it.copy(txConfirmationState = TxConfirmationState.FAILED) }
+                setErrorMessage(
                     "bisqEasy.tradeState.info.phase3b.txId.failed".i18n(
-                        blockExplorer.value,
+                        _uiState.value.blockExplorer,
                         explorerResult.exceptionName!!,
                         explorerResult.errorMessage!!,
-                    )
+                    ),
+                )
             }
         }
+    }
+
+    private fun setErrorMessage(message: String) {
+        _uiState.update { it.copy(errorMessage = message) }
     }
 }

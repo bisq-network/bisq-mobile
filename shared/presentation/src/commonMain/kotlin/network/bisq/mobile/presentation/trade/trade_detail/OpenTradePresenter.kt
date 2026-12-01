@@ -11,12 +11,12 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import network.bisq.mobile.data.replicated.chat.ChatMessageTypeEnum
-import network.bisq.mobile.data.replicated.chat.bisq_easy.open_trades.BisqEasyOpenTradeMessage
 import network.bisq.mobile.data.replicated.presentation.open_trades.TradeItemPresentationModel
 import network.bisq.mobile.data.replicated.trade.bisq_easy.protocol.BisqEasyTradeStateEnum
 import network.bisq.mobile.data.replicated.trade.bisq_easy.protocol.BisqEasyTradeStateEnum.BTC_CONFIRMED
@@ -52,35 +52,22 @@ class OpenTradePresenter(
         const val OUT_OF_SYNC_RECHECK_MS = 30_000L
     }
 
-    private val _selectedTrade = MutableStateFlow<TradeItemPresentationModel?>(null)
-    val selectedTrade: StateFlow<TradeItemPresentationModel?> = _selectedTrade.asStateFlow()
+    private val _uiState =
+        MutableStateFlow(
+            OpenTradeUiState(
+                isSupportChannelAvailable = CommunitySegment.DISCUSSIONS in communityHubService.liveSegments.value,
+            ),
+        )
+    val uiState: StateFlow<OpenTradeUiState> = _uiState.asStateFlow()
 
-    private val _tradeAbortedBoxVisible: MutableStateFlow<Boolean> = MutableStateFlow(false)
-    val tradeAbortedBoxVisible: StateFlow<Boolean> = _tradeAbortedBoxVisible.asStateFlow()
+    // Guard for guardedSuspendAction; the view reads it as a separate flow.
+    private val _isUndoIgnoreEnabled = MutableStateFlow(true)
+    val isUndoIgnoreEnabled: StateFlow<Boolean> = _isUndoIgnoreEnabled.asStateFlow()
 
-    private val _tradeProcessBoxVisible: MutableStateFlow<Boolean> = MutableStateFlow(false)
-    val tradeProcessBoxVisible: StateFlow<Boolean> = _tradeProcessBoxVisible.asStateFlow()
-
-    private val _isInMediation: MutableStateFlow<Boolean> = MutableStateFlow(false)
-    val isInMediation: StateFlow<Boolean> = _isInMediation.asStateFlow()
-
-    private val _isTradeOutOfSync: MutableStateFlow<Boolean> = MutableStateFlow(false)
-    val isTradeOutOfSync: StateFlow<Boolean> = _isTradeOutOfSync.asStateFlow()
-
-    val isSupportChannelAvailable: StateFlow<Boolean> =
-        communityHubService.liveSegments
-            .map { CommunitySegment.DISCUSSIONS in it }
-            .stateIn(
-                presenterScope,
-                SharingStarted.Eagerly,
-                CommunitySegment.DISCUSSIONS in communityHubService.liveSegments.value,
-            )
-
-    private val _showTradeNotFoundDialog = MutableStateFlow(false)
-    val showTradeNotFoundDialog: StateFlow<Boolean> = _showTradeNotFoundDialog.asStateFlow()
+    private val tradeFlow: Flow<TradeItemPresentationModel?> = _uiState.map { it.trade }.distinctUntilChanged()
 
     private val readCount: Flow<Int> =
-        _selectedTrade.combine(tradeReadStateRepository.data.map { it.map }) { trade, readStates ->
+        tradeFlow.combine(tradeReadStateRepository.data.map { it.map }) { trade, readStates ->
             if (trade?.tradeId != null) {
                 readStates.getOrElse(trade.tradeId) { 0 }
             } else {
@@ -89,24 +76,9 @@ class OpenTradePresenter(
         }
 
     private val msgCount: MutableStateFlow<Int> = MutableStateFlow(0)
-    val newMsgCount =
-        readCount
-            .combine(msgCount) { readCount, msgCount ->
-                (msgCount - readCount).coerceAtLeast(0)
-            }.stateIn(
-                scope = presenterScope,
-                started = SharingStarted.Lazily,
-                initialValue = 0,
-            )
 
-    private val _lastChatMsg: MutableStateFlow<BisqEasyOpenTradeMessage?> =
-        MutableStateFlow(null)
-    val lastChatMsg: StateFlow<BisqEasyOpenTradeMessage?> = _lastChatMsg.asStateFlow()
-
-    private val _tradePaneScrollState: MutableStateFlow<ScrollState?> = MutableStateFlow(null)
-
-    val isUserIgnored =
-        selectedTrade
+    private val isUserIgnored: StateFlow<Boolean> =
+        tradeFlow
             .combine(userProfileServiceFacade.ignoredProfileIds) { trade, ignoredIds ->
                 trade?.peersUserProfile?.id?.let { ignoredIds.contains(it) } ?: false
             }.stateIn(
@@ -115,16 +87,32 @@ class OpenTradePresenter(
                 initialValue = false,
             )
 
-    private val _showUndoIgnoreDialog = MutableStateFlow(false)
-    val showUndoIgnoreDialog: StateFlow<Boolean> = _showUndoIgnoreDialog.asStateFlow()
-
-    private val _isUndoIgnoreEnabled = MutableStateFlow(true)
-    val isUndoIgnoreEnabled: StateFlow<Boolean> = _isUndoIgnoreEnabled.asStateFlow()
+    private val _tradePaneScrollState: MutableStateFlow<ScrollState?> = MutableStateFlow(null)
 
     private var _coroutineScope: CoroutineScope? = null
 
     private var tradeJob: Job? = null
 
+    init {
+        presenterScope.launch {
+            communityHubService.liveSegments
+                .map { CommunitySegment.DISCUSSIONS in it }
+                .collect { available -> _uiState.update { it.copy(isSupportChannelAvailable = available) } }
+        }
+        presenterScope.launch {
+            readCount
+                .combine(msgCount) { readCount, msgCount -> (msgCount - readCount).coerceAtLeast(0) }
+                .collect { count -> _uiState.update { it.copy(newMsgCount = count) } }
+        }
+        presenterScope.launch {
+            isUserIgnored.collect { ignored -> _uiState.update { it.copy(isUserIgnored = ignored) } }
+        }
+    }
+
+    /**
+     * Binds the screen to the trade of [tradeId]; driven by the screen's effect, not a user intent.
+     * Resets everything the previous trade left behind before the new one resolves.
+     */
     fun initialize(
         tradeId: String,
         scrollState: ScrollState,
@@ -135,27 +123,31 @@ class OpenTradePresenter(
 
         // Reset with the job: re-initialising resolves another trade, and until it does, the previous
         // trade's details and its not-found dialog do not describe what the screen is showing.
-        _showTradeNotFoundDialog.value = false
-        _selectedTrade.value = null
-        _isInMediation.value = false
-        _isTradeOutOfSync.value = false
         // A singleTop re-navigation from a rejected trade to another would otherwise show the first
         // one's interrupted pane on the second until its state collector fires.
-        _tradeAbortedBoxVisible.value = false
-        _tradeProcessBoxVisible.value = false
         // The chat row renders as soon as the trade is published, which happens before its collector
-        // runs, so these would carry the previous trade's numbers into the new one.
+        // runs, so the last message and count would carry the previous trade's into the new one.
+        _uiState.update {
+            it.copy(
+                showTradeNotFoundDialog = false,
+                trade = null,
+                isInMediation = false,
+                isTradeOutOfSync = false,
+                isTradeAbortedBoxVisible = false,
+                isTradeProcessBoxVisible = false,
+                lastChatMsg = null,
+            )
+        }
         msgCount.value = 0
-        _lastChatMsg.value = null
 
         tradeJob?.cancel()
         tradeJob =
             presenterScope.launch {
                 val currentTrade = tradesServiceFacade.selectOpenTradeWhenSynced(tradeId)
-                _selectedTrade.value = currentTrade
+                _uiState.update { it.copy(trade = currentTrade) }
                 if (currentTrade == null) {
                     log.w { "OpenTradePresenter.initialize could not resolve trade ${tradeId.take(8)}: absent from the synced open trades, or the sync failed - skipping flow collection" }
-                    _showTradeNotFoundDialog.value = true
+                    _uiState.update { it.copy(showTradeNotFoundDialog = true) }
                     return@launch
                 }
 
@@ -172,7 +164,8 @@ class OpenTradePresenter(
                     currentTrade.bisqEasyTradeModel.tradeState
                         .combine(TimeUtils.tickerFlow(OUT_OF_SYNC_RECHECK_MS)) { state, _ -> state }
                         .collect {
-                            _isTradeOutOfSync.value = TradeOutOfSyncDetector.isOutOfSync(currentTrade.bisqEasyTradeModel)
+                            val outOfSync = TradeOutOfSyncDetector.isOutOfSync(currentTrade.bisqEasyTradeModel)
+                            _uiState.update { state -> state.copy(isTradeOutOfSync = outOfSync) }
                         }
                 }
 
@@ -190,31 +183,50 @@ class OpenTradePresenter(
                             } else {
                                 messages
                             }
-                        }.collect {
-                            msgCount.update { _ -> it.size }
-                            _lastChatMsg.update { _ -> it.maxByOrNull { msg -> msg.date } }
+                        }.collect { messages ->
+                            msgCount.value = messages.size
+                            _uiState.update { it.copy(lastChatMsg = messages.maxByOrNull { msg -> msg.date }) }
                         }
                 }
 
                 launch {
-                    currentTrade.bisqEasyOpenTradeChannelModel.isInMediation.collect {
-                        _isInMediation.value = it
+                    currentTrade.bisqEasyOpenTradeChannelModel.isInMediation.collect { inMediation ->
+                        _uiState.update { it.copy(isInMediation = inMediation) }
                     }
                 }
             }
     }
 
     override fun onViewUnattaching() {
-        _tradeAbortedBoxVisible.value = false
-        _tradeProcessBoxVisible.value = false
-        _isInMediation.value = false
-        _isTradeOutOfSync.value = false
+        _uiState.update {
+            it.copy(
+                isTradeAbortedBoxVisible = false,
+                isTradeProcessBoxVisible = false,
+                isInMediation = false,
+                isTradeOutOfSync = false,
+            )
+        }
 
         super.onViewUnattaching()
     }
 
-    fun onOpenChat() {
-        selectedTrade.value?.tradeId?.let { tradeId ->
+    fun onAction(action: OpenTradeUiAction) {
+        when (action) {
+            OpenTradeUiAction.OnOpenChat -> onOpenChat()
+            OpenTradeUiAction.OnOpenSupportChannel -> navigateTo(NavRoute.SupportChannel)
+            OpenTradeUiAction.OnOpenUndoIgnoreDialog -> _uiState.update { it.copy(showUndoIgnoreDialog = true) }
+            OpenTradeUiAction.OnDismissUndoIgnoreDialog -> hideUndoIgnoreDialog()
+            OpenTradeUiAction.OnConfirmUndoIgnoreUser -> onConfirmedUndoIgnoreUser()
+            OpenTradeUiAction.OnDismissTradeNotFoundDialog -> {
+                _uiState.update { it.copy(showTradeNotFoundDialog = false) }
+                navigateBack()
+            }
+            OpenTradeUiAction.OnBackPressed -> navigateBack()
+        }
+    }
+
+    private fun onOpenChat() {
+        _uiState.value.trade?.tradeId?.let { tradeId ->
             if (tradeId.isNotBlank()) {
                 navigateTo(NavRoute.TradeChat(tradeId))
             } else {
@@ -223,13 +235,8 @@ class OpenTradePresenter(
         } ?: log.w { "onOpenChat: tradeId is null, ignoring navigation" }
     }
 
-    fun onOpenSupportChannel() {
-        navigateTo(NavRoute.SupportChannel)
-    }
-
     private fun tradeStateChanged(state: BisqEasyTradeStateEnum?) {
-        _tradeAbortedBoxVisible.value = false
-        _tradeProcessBoxVisible.value = true
+        _uiState.update { it.copy(isTradeAbortedBoxVisible = false, isTradeProcessBoxVisible = true) }
 
         if (state == null) {
             return
@@ -250,8 +257,7 @@ class OpenTradePresenter(
             }
 
             REJECTED, PEER_REJECTED -> {
-                _tradeAbortedBoxVisible.value = true
-                _tradeProcessBoxVisible.value = false
+                showAbortedBox()
                 /*   model.getPhaseAndInfoVisible().set(false)
                    model.getInterruptedTradeInfo().set(true)
                    model.getInterruptTradeButtonVisible().set(false)
@@ -259,8 +265,7 @@ class OpenTradePresenter(
             }
 
             CANCELLED, PEER_CANCELLED -> {
-                _tradeAbortedBoxVisible.value = true
-                _tradeProcessBoxVisible.value = false
+                showAbortedBox()
                 /* model.getPhaseAndInfoVisible().set(false)
                  model.getInterruptedTradeInfo().set(true)
                  model.getInterruptTradeButtonVisible().set(false)
@@ -268,8 +273,7 @@ class OpenTradePresenter(
             }
 
             FAILED -> {
-                _tradeAbortedBoxVisible.value = true
-                _tradeProcessBoxVisible.value = false
+                showAbortedBox()
                 /*  model.getPhaseAndInfoVisible().set(false)
                   model.getError().set(true)
                   model.getInterruptTradeButtonVisible().set(false)
@@ -283,8 +287,7 @@ class OpenTradePresenter(
             }
 
             FAILED_AT_PEER -> {
-                _tradeAbortedBoxVisible.value = true
-                _tradeProcessBoxVisible.value = false
+                showAbortedBox()
 
                 /* model.getPhaseAndInfoVisible().set(false)
                  model.getInterruptTradeButtonVisible().set(false)
@@ -302,16 +305,19 @@ class OpenTradePresenter(
         }
     }
 
-    fun onOpenUndoIgnoreDialog() {
-        _showUndoIgnoreDialog.value = true
+    private fun showAbortedBox() {
+        _uiState.update { it.copy(isTradeAbortedBoxVisible = true, isTradeProcessBoxVisible = false) }
     }
 
-    fun hideUndoIgnoreDialog() {
-        _showUndoIgnoreDialog.value = false
+    private fun hideUndoIgnoreDialog() {
+        _uiState.update { it.copy(showUndoIgnoreDialog = false) }
     }
 
-    fun onConfirmedUndoIgnoreUser() {
-        val id = selectedTrade.value?.peersUserProfile?.id
+    private fun onConfirmedUndoIgnoreUser() {
+        val id =
+            _uiState.value.trade
+                ?.peersUserProfile
+                ?.id
         if (id == null) {
             log.e { "Expected user profile id to not be null when undoing ignore, but was null" }
             return
@@ -324,14 +330,5 @@ class OpenTradePresenter(
                 log.e(e) { "Failed to undo ignore user $id" }
             }
         }
-    }
-
-    fun onTradeNotFoundDialogDismiss() {
-        _showTradeNotFoundDialog.value = false
-        navigateBack()
-    }
-
-    fun onBackPressed() {
-        navigateBack()
     }
 }

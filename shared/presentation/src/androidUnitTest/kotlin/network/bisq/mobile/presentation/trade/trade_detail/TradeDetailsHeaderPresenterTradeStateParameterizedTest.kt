@@ -90,14 +90,14 @@ class TradeDetailsHeaderPresenterTradeStateParameterizedTest(
             presenter.onViewAttached()
             advanceUntilIdle()
 
-            assertEquals(expectation.expectedCloseType, presenter.tradeCloseType.value, expectation.state.name)
+            assertEquals(expectation.expectedCloseType, presenter.uiState.value.tradeCloseType, expectation.state.name)
             val expectedInterrupt = expectation.interruptI18nKey?.i18n() ?: ""
             val expectedMediation = expectation.mediationI18nKey?.i18n() ?: ""
-            assertEquals(expectedInterrupt, presenter.interruptTradeButtonText.value, expectation.state.name)
-            assertEquals(expectedMediation, presenter.openMediationButtonText.value, expectation.state.name)
-            assertEquals(expectation.expectSessionCompleted, presenter.sessionUiState.value.isCompleted, expectation.state.name)
-            assertEquals(expectedInterrupt, presenter.sessionUiState.value.interruptTradeButtonText, expectation.state.name)
-            assertEquals(expectedMediation, presenter.sessionUiState.value.openMediationButtonText, expectation.state.name)
+            assertEquals(expectedInterrupt, presenter.uiState.value.session.interruptTradeButtonText, expectation.state.name)
+            assertEquals(expectedMediation, presenter.uiState.value.session.openMediationButtonText, expectation.state.name)
+            assertEquals(expectation.expectSessionCompleted, presenter.uiState.value.session.isCompleted, expectation.state.name)
+            assertEquals(expectedInterrupt, presenter.uiState.value.session.interruptTradeButtonText, expectation.state.name)
+            assertEquals(expectedMediation, presenter.uiState.value.session.openMediationButtonText, expectation.state.name)
         }
     }
 

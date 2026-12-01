@@ -2,13 +2,10 @@ package network.bisq.mobile.presentation.trade.trade_detail
 
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import io.mockk.every
-import io.mockk.mockk
-import io.mockk.verify
-import kotlinx.coroutines.flow.MutableStateFlow
 import network.bisq.mobile.i18n.i18n
 import network.bisq.mobile.test.presentation.compose.PresentationKoinComposeTestBase
 import kotlin.test.Test
+import kotlin.test.assertEquals
 
 class TradeOutOfSyncPaneUiTest : PresentationKoinComposeTestBase() {
     private val headline get() = "mobile.bisqEasy.openTrades.outOfSync.headline".i18n()
@@ -16,42 +13,47 @@ class TradeOutOfSyncPaneUiTest : PresentationKoinComposeTestBase() {
     private val reportToMediator get() = "bisqEasy.openTrades.reportToMediator".i18n()
     private val openSupportChannel get() = "mobile.community.support.openChannel".i18n()
 
+    private val actions = mutableListOf<OpenTradeUiAction>()
+    private var reportToMediatorClicks = 0
+
     private fun renderPane(
         isTradeOutOfSync: Boolean,
         isInMediation: Boolean = false,
         showSupportChannel: Boolean = true,
-    ): Pair<OpenTradePresenter, TradeDetailsHeaderPresenter> {
-        val presenter = mockk<OpenTradePresenter>(relaxed = true)
-        val headerPresenter = mockk<TradeDetailsHeaderPresenter>(relaxed = true)
-        every { presenter.isTradeOutOfSync } returns MutableStateFlow(isTradeOutOfSync)
-        every { presenter.isInMediation } returns MutableStateFlow(isInMediation)
-        every { presenter.isSupportChannelAvailable } returns MutableStateFlow(showSupportChannel)
-
+    ) {
         setTestContent {
-            TradeOutOfSyncPane(presenter = presenter, headerPresenter = headerPresenter)
+            TradeOutOfSyncPane(
+                uiState =
+                    OpenTradeUiState(
+                        isTradeOutOfSync = isTradeOutOfSync,
+                        isInMediation = isInMediation,
+                        isSupportChannelAvailable = showSupportChannel,
+                    ),
+                onAction = { actions += it },
+                onReportToMediator = { reportToMediatorClicks++ },
+            )
         }
-        return presenter to headerPresenter
     }
 
     @Test
     fun `an out of sync trade shows the pane with both actions`() {
-        val (presenter, headerPresenter) = renderPane(isTradeOutOfSync = true)
+        renderPane(isTradeOutOfSync = true)
 
         composeTestRule.onNodeWithText(headline).assertExists()
 
         composeTestRule.onNodeWithText(openChat).performClick()
-        verify { presenter.onOpenChat() }
+        assertEquals(listOf<OpenTradeUiAction>(OpenTradeUiAction.OnOpenChat), actions)
 
         composeTestRule.onNodeWithText(reportToMediator).performClick()
-        verify { headerPresenter.onOpenMediationConfirmationDialog() }
+        assertEquals(1, reportToMediatorClicks)
     }
 
     @Test
     fun `an out of sync trade opens the support channel`() {
-        val (presenter, _) = renderPane(isTradeOutOfSync = true)
+        renderPane(isTradeOutOfSync = true)
 
         composeTestRule.onNodeWithText(openSupportChannel).performClick()
-        verify { presenter.onOpenSupportChannel() }
+        assertEquals(listOf<OpenTradeUiAction>(OpenTradeUiAction.OnOpenSupportChannel), actions)
     }
 
     @Test
