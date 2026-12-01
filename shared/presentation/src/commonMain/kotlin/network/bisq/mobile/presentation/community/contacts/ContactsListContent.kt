@@ -34,12 +34,17 @@ import network.bisq.mobile.presentation.common.ui.utils.ExcludeFromCoverage
  * the Peer Profile screen, not from this directory (explicit IA decision, see
  * `CommunityHubScreen.kt`'s muted-tab treatment for the related "directory, not inbox"
  * rationale).
+ *
+ * Long-press on a card is a shortcut to removing it (confirmed by [RemoveContactDialog]); the
+ * visible path is the Peer Profile screen. There is no per-card overflow button, to keep cards
+ * uncluttered, and no "gone" badge: knowing which profiles are gone would need a network lookup
+ * per contact on every open, and on Connect a lookup cannot tell "gone" from "offline".
  */
 @Composable
 fun ContactsListContent(
     uiState: ContactsListUiState,
     userProfileIconProvider: suspend (UserProfileVO) -> PlatformImage,
-    onContactClick: (String) -> Unit,
+    onAction: (ContactsUiAction) -> Unit,
 ) {
     if (uiState.isLoading) {
         LoadingState()
@@ -53,10 +58,20 @@ fun ContactsListContent(
                 ContactCard(
                     contact = contact,
                     userProfileIconProvider = userProfileIconProvider,
-                    onClick = { onContactClick(contact.id) },
+                    onClick = { onAction(ContactsUiAction.OnContactClick(contact.id)) },
+                    onRemoveRequest = { onAction(ContactsUiAction.OnContactLongClick(contact.id)) },
                 )
             }
         }
+    }
+
+    uiState.pendingRemoval?.let { pending ->
+        RemoveContactDialog(
+            peerName = pending.peerProfile.userName,
+            isRemoving = uiState.isRemoving,
+            onConfirm = { onAction(ContactsUiAction.OnConfirmRemove) },
+            onDismiss = { onAction(ContactsUiAction.OnDismissRemoveDialog) },
+        )
     }
 }
 
@@ -132,7 +147,7 @@ private fun ContactsListContent_PopulatedPreview() {
                         ),
                 ),
             userProfileIconProvider = previewUserProfileIconProvider,
-            onContactClick = {},
+            onAction = {},
         )
     }
 }
@@ -145,7 +160,7 @@ private fun ContactsListContent_EmptyPreview() {
         ContactsListContent(
             uiState = ContactsListUiState(),
             userProfileIconProvider = previewUserProfileIconProvider,
-            onContactClick = {},
+            onAction = {},
         )
     }
 }

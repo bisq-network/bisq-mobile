@@ -151,6 +151,9 @@ class PeerProfilePresenter(
                         entry?.let { e ->
                             ContactDetailsUiState(tag = e.tag.orEmpty(), notes = e.notes.orEmpty(), trustScore = e.trustScore ?: 0.0)
                         },
+                    contactProfile = entry?.userProfile,
+                    // The entry can vanish under an open dialog (removed elsewhere, or a re-pair).
+                    showRemoveContactDialog = it.showRemoveContactDialog && entry != null,
                     showContactAction = showAction && !it.isOwnProfile,
                 )
             }
@@ -164,23 +167,46 @@ class PeerProfilePresenter(
      * means the list already held the desired state (see [ContactsServiceFacade.addContact]) —
      * nothing happened, so nothing is tracked.
      */
-    private fun onToggleContact(add: Boolean) {
+    private fun onAddContact() {
         val id = profileId ?: return
-        guardedSuspendAction(_isContactActionEnabled, "onToggleContact") {
-            val result = if (add) contactsServiceFacade.addContact(id) else contactsServiceFacade.removeContact(id)
+        guardedSuspendAction(_isContactActionEnabled, "onAddContact") {
+            contactsServiceFacade
+                .addContact(id)
+                .onSuccess { changed ->
+                    if (changed) analyticsService.track(AnalyticsEvent.Contact.Added)
+                }.onFailure {
+                    log.e(it) { "Contact add failed" }
+                    analyticsService.track(AnalyticsEvent.Contact.ActionFailed(AnalyticsEvent.Contact.FailedAction.ADD))
+                    showSnackbar("mobile.peerProfile.contacts.actionFailed".i18n(), type = SnackbarType.ERROR)
+                }
+        }
+    }
+
+    /**
+     * Runs after the confirmation dialog. When the profile itself could not be found, the screen has
+     * nothing left to show once the contact is gone, so it pops back to where the user came from.
+     *
+     * The failure copy does not claim the contact is unchanged: on Connect a timed-out call may still
+     * have been applied by the node. The list renders from [ContactsServiceFacade.contacts], so an
+     * entry the node did remove disappears on its own. A `false` result means nothing changed (already
+     * gone, or a demo-mode no-op that the facade has already explained), so it is neither tracked nor
+     * announced; the list flow already shows the real state.
+     */
+    private fun onConfirmRemoveContact() {
+        val id = profileId ?: return
+        guardedSuspendAction(_isContactActionEnabled, "onConfirmRemoveContact") {
+            val result = contactsServiceFacade.removeContact(id)
+            _uiState.update { it.copy(showRemoveContactDialog = false) }
             result
                 .onSuccess { changed ->
-                    if (changed) {
-                        analyticsService.track(if (add) AnalyticsEvent.Contact.Added else AnalyticsEvent.Contact.Removed)
-                    }
+                    if (!changed) return@onSuccess
+                    analyticsService.track(AnalyticsEvent.Contact.Removed)
+                    showSnackbar("mobile.community.contacts.remove.success".i18n())
+                    if (_uiState.value.isNotFound) navigateBack()
                 }.onFailure {
-                    log.e(it) { "Contact ${if (add) "add" else "remove"} failed" }
-                    analyticsService.track(
-                        AnalyticsEvent.Contact.ActionFailed(
-                            if (add) AnalyticsEvent.Contact.FailedAction.ADD else AnalyticsEvent.Contact.FailedAction.REMOVE,
-                        ),
-                    )
-                    showSnackbar("mobile.peerProfile.contacts.actionFailed".i18n(), type = SnackbarType.ERROR)
+                    log.e(it) { "Contact remove failed" }
+                    analyticsService.track(AnalyticsEvent.Contact.ActionFailed(AnalyticsEvent.Contact.FailedAction.REMOVE))
+                    showSnackbar("mobile.community.contacts.remove.failed".i18n(), type = SnackbarType.ERROR)
                 }
         }
     }
@@ -240,9 +266,17 @@ class PeerProfilePresenter(
 
             PeerProfileUiAction.OnUndoIgnoreClick -> onUndoIgnore()
 
-            PeerProfileUiAction.OnAddContactClick -> onToggleContact(add = true)
+            PeerProfileUiAction.OnAddContactClick -> onAddContact()
 
-            PeerProfileUiAction.OnRemoveContactClick -> onToggleContact(add = false)
+            PeerProfileUiAction.OnRemoveContactClick ->
+                _uiState.update { it.copy(showRemoveContactDialog = it.isContact) }
+
+            PeerProfileUiAction.OnConfirmRemoveContact -> onConfirmRemoveContact()
+
+            // Back-press and outside-tap still reach here while the removal is in flight; the
+            // dialog stays up until the result lands, as on the Contacts list.
+            PeerProfileUiAction.OnDismissRemoveContactDialog ->
+                if (_isContactActionEnabled.value) _uiState.update { it.copy(showRemoveContactDialog = false) }
 
             PeerProfileUiAction.OnEditContactDetailsClick ->
                 _uiState.update {
@@ -301,7 +335,7 @@ class PeerProfilePresenter(
 
     private fun onRetryLoad() {
         val profileId = this.profileId ?: return
-        _uiState.update { it.copy(isLoading = true, isLoadFailed = false) }
+        _uiState.update { it.copy(isLoading = true, isLoadFailed = false, isNotFound = false) }
         loadProfile(profileId)
     }
 

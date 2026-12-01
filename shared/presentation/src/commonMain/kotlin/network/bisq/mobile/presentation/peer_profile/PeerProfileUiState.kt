@@ -36,6 +36,13 @@ data class PeerProfileUiState(
     val isContactStateLoading: Boolean = true,
     /** The user's private annotations for this contact; null while the peer is not a contact. */
     val contactDetails: ContactDetailsUiState? = null,
+    /**
+     * The profile snapshot stored in the contact entry; null while the peer is not a contact. It is
+     * what identifies the peer when the network lookup returns nothing or fails.
+     */
+    val contactProfile: UserProfileVO? = null,
+    /** Removal of a contact is destructive (tag and notes are lost), so it is confirmed first. */
+    val showRemoveContactDialog: Boolean = false,
     /** The peer's current profile trade terms; null when they have none. */
     val tradeTerms: TradeTermsUiState? = null,
     val showEditContactDetailsDialog: Boolean = false,
@@ -52,7 +59,11 @@ data class PeerProfileUiState(
     val canSendPrivateMessage: Boolean = false,
     val isOpeningPrivateChat: Boolean = false,
     val isLoading: Boolean = true,
-    /** The peer is genuinely unknown to the network — terminal, no retry offered. */
+    /**
+     * The lookup completed and the network returned nothing. Not necessarily permanent: bisq2 drops a
+     * profile its owner has not republished within its TTL (offline peer), and a node that is still
+     * syncing has not received it yet. A retry is therefore offered, and for a contact, removal.
+     */
     val isNotFound: Boolean = false,
     /**
      * The lookup itself failed. Kept separate from [isNotFound] because on the client flavour
@@ -82,6 +93,14 @@ data class PeerProfileUiState(
     /** Non-null shows the reputation-requirement dialog for a take attempt that cannot proceed. */
     val notEnoughReputation: NotEnoughReputationUiState? = null,
 ) {
+    /**
+     * Whether the lookup failure belongs to a saved contact, so the screen can still show who the
+     * peer is (and, for [isNotFound], offer removal). Waits for the contact list snapshot: before
+     * it arrives an absent entry does not mean "not a contact".
+     */
+    val showContactFallback: Boolean
+        get() = showContactAction && !isContactStateLoading && isContact && contactProfile != null
+
     /**
      * The relationship gate for the "Trade again" section: only peers the user has actually traded
      * with, or added as a contact, get it — absent, not disabled, for everyone else, same

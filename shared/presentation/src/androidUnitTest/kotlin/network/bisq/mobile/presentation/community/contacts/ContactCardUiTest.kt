@@ -1,8 +1,17 @@
 package network.bisq.mobile.presentation.community.contacts
 
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import io.mockk.mockk
 import io.mockk.verify
 import network.bisq.mobile.data.replicated.user.contact_list.ContactReasonEnum
@@ -100,4 +109,66 @@ class ContactCardUiTest : BisqComposeUiTestBase() {
 
         verify(exactly = 1) { onClick() }
     }
+
+    @Test
+    fun `long-pressing the card requests removal without opening it`() {
+        val onClick = mockk<() -> Unit>(relaxed = true)
+        val onRemoveRequest = mockk<() -> Unit>(relaxed = true)
+        setTestContent {
+            ContactCard(
+                contact = tagged(),
+                userProfileIconProvider = { createEmptyImage() },
+                onClick = onClick,
+                onRemoveRequest = onRemoveRequest,
+            )
+        }
+
+        composeTestRule.onNodeWithText("SatoshiFan#1234").performTouchInput { longClick() }
+        composeTestRule.waitForIdle()
+
+        verify(exactly = 1) { onRemoveRequest() }
+        verify(exactly = 0) { onClick() }
+    }
+
+    @Test
+    fun `removal is reachable through a screen-reader custom action`() {
+        val onRemoveRequest = mockk<() -> Unit>(relaxed = true)
+        setTestContent {
+            ContactCard(
+                contact = tagged(),
+                userProfileIconProvider = { createEmptyImage() },
+                onClick = {},
+                onRemoveRequest = onRemoveRequest,
+            )
+        }
+
+        val label = "mobile.community.contacts.remove.a11yAction".i18n()
+        val node = composeTestRule.onNode(hasCustomAction(label))
+        node
+            .fetchSemanticsNode()
+            .config[SemanticsActions.CustomActions]
+            .first { it.label == label }
+            .action()
+        composeTestRule.waitForIdle()
+
+        verify(exactly = 1) { onRemoveRequest() }
+    }
+
+    @Test
+    fun `without a remove handler the card offers no removal action`() {
+        setTestContent {
+            ContactCard(
+                contact = tagged(),
+                userProfileIconProvider = { createEmptyImage() },
+                onClick = {},
+            )
+        }
+
+        composeTestRule.onNode(hasCustomAction("mobile.community.contacts.remove.a11yAction".i18n())).assertDoesNotExist()
+    }
+
+    private fun hasCustomAction(label: String) =
+        SemanticsMatcher("has custom action '$label'") { node ->
+            node.config.getOrNull(SemanticsActions.CustomActions)?.any { it.label == label } == true
+        }
 }

@@ -23,6 +23,6 @@ fun ContactsTabContent() {
     ContactsListContent(
         uiState = uiState,
         userProfileIconProvider = presenter.userProfileIconProvider,
-        onContactClick = { presenter.onAction(ContactsUiAction.OnContactClick(it)) },
+        onAction = presenter::onAction,
     )
 }
