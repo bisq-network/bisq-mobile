@@ -22,7 +22,7 @@ class BisqEasyTradeStateEnumExtensionsTest {
     }
 
     @Test
-    fun `interrupted means rejected or cancelled, aborted adds failed`() {
+    fun `interrupted means rejected or cancelled and aborted adds failed`() {
         BisqEasyTradeStateEnum.entries.forEach { state ->
             assertEquals(state.isRejected || state.isCancelled, state.isInterrupted, "$state")
             assertEquals(state.isInterrupted || state.isFailed, state.isAborted, "$state")
