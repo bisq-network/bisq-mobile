@@ -29,9 +29,22 @@ fun BuyerStateLightning3b(
     RememberPresenterLifecycle(presenter)
     SecureScreenEffect()
 
-    val selectedTrade by presenter.selectedTrade.collectAsState()
+    val uiState by presenter.uiState.collectAsState()
     val isCompleteTradeEnabled by presenter.isCompleteTradeEnabled.collectAsState()
-    val trade = selectedTrade ?: return
+    BuyerStateLightning3bContent(
+        uiState = uiState,
+        isCompleteTradeEnabled = isCompleteTradeEnabled,
+        onAction = presenter::onAction,
+    )
+}
+
+@Composable
+fun BuyerStateLightning3bContent(
+    uiState: BuyerStateLightning3bUiState,
+    isCompleteTradeEnabled: Boolean,
+    onAction: (BuyerStateLightning3bUiAction) -> Unit,
+) {
+    val trade = uiState.trade ?: return
     val preImage by trade.bisqEasyTradeModel.paymentProof.collectAsState()
 
     Column {
@@ -69,7 +82,7 @@ fun BuyerStateLightning3b(
             BisqButton(
                 // Confirm receipt
                 text = "bisqEasy.tradeState.info.buyer.phase3b.confirmButton.ln".i18n(),
-                onClick = { presenter.onCompleteTrade() },
+                onClick = { onAction(BuyerStateLightning3bUiAction.OnCompleteTrade) },
                 disabled = !isCompleteTradeEnabled,
             )
         }

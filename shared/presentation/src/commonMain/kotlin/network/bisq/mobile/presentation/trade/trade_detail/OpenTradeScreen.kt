@@ -49,6 +49,7 @@ import network.bisq.mobile.presentation.common.ui.utils.RememberPresenterLifecyc
 import network.bisq.mobile.presentation.common.ui.utils.spaceBetweenWithMin
 import network.bisq.mobile.presentation.trade.trade_detail.states.buyer_state_1.state_a.BuyerState1aUiAction
 import network.bisq.mobile.presentation.trade.trade_detail.states.common.State4UiAction
+import network.bisq.mobile.presentation.trade.trade_detail.states.seller_state_3.state_a.SellerState3aUiAction
 import org.koin.compose.koinInject
 
 /**
@@ -69,8 +70,7 @@ private fun OpenTradeContent(tradeId: String) {
     val headerPresenter: TradeDetailsHeaderPresenter = koinInject()
     val buyerState1aPresenter = presenter.tradeFlowPresenter.tradeStatesProvider.buyerState1aPresenter
     val sellerState3aPresenter = presenter.tradeFlowPresenter.tradeStatesProvider.sellerState3aPresenter
-    val buyerState4Presenter = presenter.tradeFlowPresenter.buyerState4Presenter
-    val sellerState4Presenter = presenter.tradeFlowPresenter.sellerState4Presenter
+    val state4Presenter = presenter.tradeFlowPresenter.state4Presenter
 
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
@@ -81,40 +81,24 @@ private fun OpenTradeContent(tradeId: String) {
 
     val focusManager = LocalFocusManager.current
 
-    val selectedTrade by presenter.selectedTrade.collectAsState()
-    val tradeAbortedBoxVisible by presenter.tradeAbortedBoxVisible.collectAsState()
-    val tradeProcessBoxVisible by presenter.tradeProcessBoxVisible.collectAsState()
-    val isInMediation by presenter.isInMediation.collectAsState()
-    val isSupportChannelAvailable by presenter.isSupportChannelAvailable.collectAsState()
-    val tradeCloseType by headerPresenter.tradeCloseType.collectAsState()
-    val showInterruptionConfirmationDialog by headerPresenter.showInterruptionConfirmationDialog.collectAsState()
-    val isAnalyticsEnabled by headerPresenter.isAnalyticsEnabled.collectAsState()
-    val showMediationConfirmationDialog by headerPresenter.showMediationConfirmationDialog.collectAsState()
-    val showTradeNotFoundDialog by presenter.showTradeNotFoundDialog.collectAsState()
-    val mediationError by headerPresenter.mediationError.collectAsState()
-    val showUndoIgnoreDialog by presenter.showUndoIgnoreDialog.collectAsState()
+    val uiState by presenter.uiState.collectAsState()
     val isUndoIgnoreEnabled by presenter.isUndoIgnoreEnabled.collectAsState()
-    val newMsgCount by presenter.newMsgCount.collectAsState()
-    val lastChatMsg by presenter.lastChatMsg.collectAsState()
-    val isIgnoredUser by presenter.isUserIgnored.collectAsState()
+    val headerUiState by headerPresenter.uiState.collectAsState()
 
     val buyerState1aUi by buyerState1aPresenter.uiState.collectAsState()
-    val sellerState3aShowInvalidAddressDialog by sellerState3aPresenter.showInvalidAddressDialog.collectAsState()
-    val sellerState3aIsLightning by sellerState3aPresenter.isLightning.collectAsState()
-    val buyerState4Ui by buyerState4Presenter.uiState.collectAsState()
-    val sellerState4Ui by sellerState4Presenter.uiState.collectAsState()
+    val sellerState3aUi by sellerState3aPresenter.uiState.collectAsState()
+    val state4Ui by state4Presenter.uiState.collectAsState()
 
     val shouldBlurBg by remember {
         derivedStateOf {
-            showInterruptionConfirmationDialog ||
-                showMediationConfirmationDialog ||
-                mediationError.isNotBlank() ||
+            headerUiState.showInterruptionConfirmationDialog ||
+                headerUiState.showMediationConfirmationDialog ||
+                headerUiState.mediationError.isNotBlank() ||
                 buyerState1aUi.showInvalidAddressDialog ||
                 buyerState1aUi.showOtherAmountWarning ||
-                sellerState3aShowInvalidAddressDialog ||
-                buyerState4Ui.showCloseTradeDialog ||
-                sellerState4Ui.showCloseTradeDialog ||
-                showUndoIgnoreDialog
+                sellerState3aUi.showInvalidAddressDialog ||
+                state4Ui.showCloseTradeDialog ||
+                uiState.showUndoIgnoreDialog
         }
     }
 
@@ -122,12 +106,12 @@ private fun OpenTradeContent(tradeId: String) {
         topBar = {
             TopBar(
                 "mobile.bisqEasy.openTrades.title".i18n(
-                    selectedTrade?.shortTradeId ?: "",
+                    uiState.trade?.shortTradeId ?: "",
                 ),
                 backBehavior = {
                     when {
                         buyerState1aUi.showBarcodeView -> buyerState1aPresenter.onAction(BuyerState1aUiAction.OnBarcodeDismiss)
-                        else -> presenter.onBackPressed()
+                        else -> presenter.onAction(OpenTradeUiAction.OnBackPressed)
                     }
                 },
             )
@@ -149,7 +133,7 @@ private fun OpenTradeContent(tradeId: String) {
             // deep link, so the trade is null for a moment before it resolves or the not-found dialog
             // takes over. Outside the scrolling Column: LoadingState fills its parent, which needs the
             // bounded height only the Box has. The Column renders nothing meanwhile.
-            if (selectedTrade == null && !showTradeNotFoundDialog) {
+            if (uiState.trade == null && !uiState.showTradeNotFoundDialog) {
                 LoadingState()
             }
 
@@ -159,10 +143,10 @@ private fun OpenTradeContent(tradeId: String) {
                         .verticalScroll(scrollState)
                         .fillMaxSize(),
             ) {
-                if (selectedTrade != null) {
+                if (uiState.trade != null) {
                     TradeDetailsHeader(presenter = headerPresenter)
 
-                    if (isIgnoredUser) {
+                    if (uiState.isUserIgnored) {
                         BisqGap.V2()
                         Row(
                             horizontalArrangement = Arrangement.spaceBetweenWithMin(BisqUIConstants.ScreenPadding),
@@ -182,30 +166,34 @@ private fun OpenTradeContent(tradeId: String) {
                                         vertical = BisqUIConstants.ScreenPaddingHalf,
                                     ),
                                 disabled = !isUndoIgnoreEnabled,
-                                onClick = presenter::onOpenUndoIgnoreDialog,
+                                onClick = { presenter.onAction(OpenTradeUiAction.OnOpenUndoIgnoreDialog) },
                             )
                         }
                     }
 
-                    if (isInMediation) {
+                    if (uiState.isInMediation) {
                         BisqGap.V2()
                         MediationBanner(
-                            showSupportChannel = isSupportChannelAvailable,
-                            onOpenSupportChannel = presenter::onOpenSupportChannel,
+                            showSupportChannel = uiState.isSupportChannelAvailable,
+                            onOpenSupportChannel = { presenter.onAction(OpenTradeUiAction.OnOpenSupportChannel) },
                         )
                     }
 
-                    TradeOutOfSyncPane(presenter = presenter, headerPresenter = headerPresenter)
+                    TradeOutOfSyncPane(
+                        uiState = uiState,
+                        onAction = presenter::onAction,
+                        onReportToMediator = { headerPresenter.onAction(TradeDetailsHeaderUiAction.OpenMediationConfirmationDialog) },
+                    )
 
-                    if (tradeAbortedBoxVisible) {
+                    if (uiState.isTradeAbortedBoxVisible) {
                         BisqGap.V2()
                         InterruptedTradePane(
-                            showSupportChannel = isSupportChannelAvailable,
-                            onOpenSupportChannel = presenter::onOpenSupportChannel,
+                            showSupportChannel = uiState.isSupportChannelAvailable,
+                            onOpenSupportChannel = { presenter.onAction(OpenTradeUiAction.OnOpenSupportChannel) },
                         )
                     }
 
-                    if (tradeProcessBoxVisible) {
+                    if (uiState.isTradeProcessBoxVisible) {
                         BisqGap.V2()
                         TradeFlowPane(presenter.tradeFlowPresenter)
                     }
@@ -213,10 +201,10 @@ private fun OpenTradeContent(tradeId: String) {
                     BisqGap.V2()
 
                     TradeChatRow(
-                        selectedTrade = selectedTrade,
-                        onOpenChat = presenter::onOpenChat,
-                        lastChatMsg = lastChatMsg,
-                        newMsgCount = newMsgCount,
+                        selectedTrade = uiState.trade,
+                        onOpenChat = { presenter.onAction(OpenTradeUiAction.OnOpenChat) },
+                        lastChatMsg = uiState.lastChatMsg,
+                        newMsgCount = uiState.newMsgCount,
                     )
                 }
             }
@@ -240,41 +228,43 @@ private fun OpenTradeContent(tradeId: String) {
         )
     }
 
-    if (showTradeNotFoundDialog) {
+    if (uiState.showTradeNotFoundDialog) {
         ConfirmationDialog(
             headline = "mobile.openTrades.tradeNotFoundDialog.title".i18n(),
             message = "mobile.openTrades.tradeNotFoundDialog.text".i18n(),
             confirmButtonText = "confirmation.ok".i18n(),
             dismissButtonText = EMPTY_STRING,
-            onConfirm = presenter::onTradeNotFoundDialogDismiss,
+            onConfirm = { presenter.onAction(OpenTradeUiAction.OnDismissTradeNotFoundDialog) },
         )
     }
 
-    if (showInterruptionConfirmationDialog) {
+    if (headerUiState.showInterruptionConfirmationDialog) {
         // Read once per composition: inside the lambda the delegate would return the type at click time, not the one shown.
-        val shownCloseType = tradeCloseType
+        val shownCloseType = headerUiState.tradeCloseType
         CancelTradeDialog(
-            onCancelConfirm = { reason -> headerPresenter.onInterruptTrade(shownCloseType, reason) },
-            onDismiss = { headerPresenter.onCloseInterruptionConfirmationDialog() },
-            isBuyer = headerPresenter.directionEnum.isBuy,
+            onCancelConfirm = { reason ->
+                headerPresenter.onAction(TradeDetailsHeaderUiAction.ConfirmInterruptTrade(shownCloseType, reason))
+            },
+            onDismiss = { headerPresenter.onAction(TradeDetailsHeaderUiAction.DismissInterruptionConfirmationDialog) },
+            isBuyer = headerUiState.directionEnum.isBuy,
             isRejection = shownCloseType == TradeDetailsHeaderPresenter.TradeCloseType.REJECT,
-            showReasonChips = isAnalyticsEnabled,
+            showReasonChips = headerUiState.isAnalyticsEnabled,
         )
     }
 
-    if (showMediationConfirmationDialog) {
+    if (headerUiState.showMediationConfirmationDialog) {
         OpenMediationDialog(
-            onCancelConfirm = headerPresenter::onOpenMediation,
-            onDismiss = headerPresenter::onCloseMediationConfirmationDialog,
+            onCancelConfirm = { headerPresenter.onAction(TradeDetailsHeaderUiAction.ConfirmOpenMediation) },
+            onDismiss = { headerPresenter.onAction(TradeDetailsHeaderUiAction.DismissMediationConfirmationDialog) },
         )
     }
 
-    if (mediationError.isNotBlank()) {
+    if (headerUiState.mediationError.isNotBlank()) {
         WarningConfirmationDialog(
-            message = mediationError,
+            message = headerUiState.mediationError,
             dismissButtonText = "",
-            onConfirm = headerPresenter::onCloseMediationErrorDialog,
-            onDismiss = { headerPresenter.onCloseMediationErrorDialog() },
+            onConfirm = { headerPresenter.onAction(TradeDetailsHeaderUiAction.DismissMediationError) },
+            onDismiss = { headerPresenter.onAction(TradeDetailsHeaderUiAction.DismissMediationError) },
         )
     }
 
@@ -293,32 +283,25 @@ private fun OpenTradeContent(tradeId: String) {
         )
     }
 
-    if (sellerState3aShowInvalidAddressDialog) {
+    if (sellerState3aUi.showInvalidAddressDialog) {
         InvalidPaymentProofConfirmationDialog(
-            paymentProofType = if (sellerState3aIsLightning) PaymentProofType.LightningPreImage else PaymentProofType.BitcoinTx,
-            onDismiss = { sellerState3aPresenter.setShowInvalidAddressDialog(false) },
-            onConfirm = sellerState3aPresenter::confirmSend,
+            paymentProofType = if (sellerState3aUi.isLightning) PaymentProofType.LightningPreImage else PaymentProofType.BitcoinTx,
+            onDismiss = { sellerState3aPresenter.onAction(SellerState3aUiAction.OnDismissInvalidAddressDialog) },
+            onConfirm = { sellerState3aPresenter.onAction(SellerState3aUiAction.OnConfirmSend) },
         )
     }
 
-    if (buyerState4Ui.showCloseTradeDialog) {
+    if (state4Ui.showCloseTradeDialog) {
         CloseTradeDialog(
-            onDismiss = { buyerState4Presenter.onAction(State4UiAction.OnDismissCloseTrade) },
-            onConfirm = { buyerState4Presenter.onAction(State4UiAction.OnConfirmCloseTrade) },
+            onDismiss = { state4Presenter.onAction(State4UiAction.OnDismissCloseTrade) },
+            onConfirm = { state4Presenter.onAction(State4UiAction.OnConfirmCloseTrade) },
         )
     }
 
-    if (sellerState4Ui.showCloseTradeDialog) {
-        CloseTradeDialog(
-            onDismiss = { sellerState4Presenter.onAction(State4UiAction.OnDismissCloseTrade) },
-            onConfirm = { sellerState4Presenter.onAction(State4UiAction.OnConfirmCloseTrade) },
-        )
-    }
-
-    if (showUndoIgnoreDialog) {
+    if (uiState.showUndoIgnoreDialog) {
         UndoIgnoreDialog(
-            onConfirm = presenter::onConfirmedUndoIgnoreUser,
-            onDismiss = presenter::hideUndoIgnoreDialog,
+            onConfirm = { presenter.onAction(OpenTradeUiAction.OnConfirmUndoIgnoreUser) },
+            onDismiss = { presenter.onAction(OpenTradeUiAction.OnDismissUndoIgnoreDialog) },
             confirmButtonLoading = !isUndoIgnoreEnabled,
         )
     }

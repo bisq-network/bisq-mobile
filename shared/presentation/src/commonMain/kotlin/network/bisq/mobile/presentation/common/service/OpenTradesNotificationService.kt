@@ -28,7 +28,6 @@ import network.bisq.mobile.data.replicated.presentation.open_trades.TradeItemPre
 import network.bisq.mobile.data.replicated.trade.bisq_easy.protocol.BisqEasyTradeStateEnum
 import network.bisq.mobile.data.service.ForegroundDetector
 import network.bisq.mobile.data.service.chat.trade.TradeChatMessagesServiceFacade
-import network.bisq.mobile.data.service.offers.OffersServiceFacade
 import network.bisq.mobile.data.service.trades.TradesServiceFacade
 import network.bisq.mobile.data.service.user_profile.UserProfileServiceFacade
 import network.bisq.mobile.domain.utils.Logging
@@ -419,7 +418,7 @@ class OpenTradesNotificationService(
             handleTradeStateNotification(trade, newState)
 
             // Clean up when trade concludes
-            if (OffersServiceFacade.isTerminalState(newState)) {
+            if (newState.isFinalState) {
                 val flowsToUnregister: List<Flow<*>>
                 stateMutex.withLock {
                     observedTradeIds.remove(trade.shortTradeId)
@@ -697,7 +696,7 @@ class OpenTradesNotificationService(
             }
 
             else -> {
-                if (OffersServiceFacade.Companion.isTerminalState(state)) {
+                if (state.isFinalState) {
                     val translatedState = translatedI18N(state)
                     notify(
                         trade,

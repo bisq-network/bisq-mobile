@@ -44,11 +44,25 @@ fun SellerState3a(
     RememberPresenterLifecycle(presenter)
     SecureScreenEffect()
 
-    val shownTrade by presenter.trade.collectAsState()
-    val trade = shownTrade ?: return
-    val paymentProof by presenter.paymentProof.collectAsState()
-    val buttonEnabled by presenter.buttonEnabled.collectAsState()
+    val uiState by presenter.uiState.collectAsState()
     val isConfirmSendEnabled by presenter.isConfirmSendEnabled.collectAsState()
+
+    SellerState3aContent(
+        uiState = uiState,
+        isConfirmSendEnabled = isConfirmSendEnabled,
+        onAction = presenter::onAction,
+    )
+}
+
+@Composable
+fun SellerState3aContent(
+    uiState: SellerState3aUiState,
+    isConfirmSendEnabled: Boolean,
+    onAction: (SellerState3aUiAction) -> Unit,
+) {
+    val trade = uiState.trade ?: return
+    val isLightning = uiState.isLightning
+    val onShowQr = { onAction(SellerState3aUiAction.OnShowQr) }
     val quoteAmount = trade.quoteAmountWithCode
     val baseAmount = trade.formattedBaseAmount
     val paymentMethod = trade.bisqEasyTradeModel.contract.baseSidePaymentMethodSpec.paymentMethod
@@ -60,9 +74,6 @@ fun SellerState3a(
         "bisqEasy.tradeState.info.seller.phase3a.paymentProof.prompt.$paymentMethod".i18n()
 
     val bitcoinPaymentData by trade.bisqEasyTradeModel.bitcoinPaymentData.collectAsState()
-    val isLightning by presenter.isLightning.collectAsState()
-    val addressFieldType by presenter.bitcoinLnAddressFieldType.collectAsState()
-    val isQrSheetVisible by presenter.isQrSheetVisible.collectAsState()
 
     Column(horizontalAlignment = Alignment.Start) {
         BisqGap.V1()
@@ -107,13 +118,13 @@ fun SellerState3a(
             // Bitcoin address / Lightning invoice
             label = bitcoinPaymentDescription,
             value = bitcoinPaymentData ?: "data.na".i18n(),
-            type = addressFieldType,
+            type = uiState.bitcoinLnAddressFieldType,
             disabled = true,
             copyable = bitcoinPaymentData != null,
-            onShowQrClick = if (bitcoinPaymentData != null) presenter::onShowQr else null,
+            onShowQrClick = if (bitcoinPaymentData != null) onShowQr else null,
         )
         val paymentData = bitcoinPaymentData
-        if (isQrSheetVisible && paymentData != null) {
+        if (uiState.isQrSheetVisible && paymentData != null) {
             val payload = bitcoinPaymentQrPayload(paymentData, isLightning, trade.baseAmount)
             SellerQrCodeSheet(
                 uiState =
@@ -125,8 +136,9 @@ fun SellerState3a(
                     ),
                 onAction = { action ->
                     when (action) {
-                        SellerQrUiAction.OnClose -> presenter.onCloseQr()
-                        SellerQrUiAction.OnOpenInWallet -> presenter.onOpenInWallet(bitcoinPaymentWalletUri(payload, isLightning))
+                        SellerQrUiAction.OnClose -> onAction(SellerState3aUiAction.OnCloseQr)
+                        SellerQrUiAction.OnOpenInWallet ->
+                            onAction(SellerState3aUiAction.OnOpenInWallet(bitcoinPaymentWalletUri(payload, isLightning)))
                     }
                 },
             )
@@ -142,9 +154,9 @@ fun SellerState3a(
         PaymentProofField(
             // Transaction ID / Preimage (optional)
             label = paymentProofDescription,
-            value = paymentProof ?: "",
+            value = uiState.paymentProof ?: "",
             type = if (isLightning) PaymentProofType.LightningPreImage else PaymentProofType.BitcoinTx,
-            onValueChange = { it, isValid -> presenter.onPaymentProofInput(it, isValid) },
+            onValueChange = { it, isValid -> onAction(SellerState3aUiAction.OnPaymentProofInput(it, isValid)) },
             direction = DirectionEnum.SELL,
         )
 
@@ -152,8 +164,8 @@ fun SellerState3a(
         BisqButton(
             // I confirm to have sent {0}
             text = "bisqEasy.tradeState.info.seller.phase3a.btcSentButton".i18n(baseAmount),
-            onClick = { presenter.onConfirmedBtcSent() },
-            disabled = buttonEnabled.not() || !isConfirmSendEnabled,
+            onClick = { onAction(SellerState3aUiAction.OnConfirmedBtcSent) },
+            disabled = !uiState.isConfirmButtonEnabled || !isConfirmSendEnabled,
         )
     }
 }

@@ -3,6 +3,7 @@ package network.bisq.mobile.presentation.trade.trade_detail.states.seller_state_
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import network.bisq.mobile.data.service.accounts.UserDefinedAccountsServiceFacade
 import network.bisq.mobile.data.service.trades.TradesServiceFacade
@@ -18,17 +19,11 @@ class SellerState1Presenter(
     private val tradesServiceFacade: TradesServiceFacade,
     private val userDefinedAccountsServiceFacade: UserDefinedAccountsServiceFacade,
 ) : BasePresenter(mainPresenter) {
-    private val _accounts = MutableStateFlow<List<UserDefinedFiatAccount>>(emptyList())
-    val accounts = _accounts.asStateFlow()
-
-    private val _paymentAccountDataEntry =
+    private val _uiState =
         MutableStateFlow(
-            DataEntry(validator = ::validatePaymentAccountData),
+            SellerState1UiState(paymentAccountDataEntry = DataEntry(validator = ::validatePaymentAccountData)),
         )
-    val paymentAccountDataEntry: StateFlow<DataEntry> = _paymentAccountDataEntry.asStateFlow()
-
-    private var _paymentAccountName = MutableStateFlow("")
-    val paymentAccountName: StateFlow<String> = _paymentAccountName.asStateFlow()
+    val uiState: StateFlow<SellerState1UiState> = _uiState.asStateFlow()
 
     private val _isSendPaymentDataEnabled = MutableStateFlow(true)
     val isSendPaymentDataEnabled: StateFlow<Boolean> = _isSendPaymentDataEnabled.asStateFlow()
@@ -44,13 +39,14 @@ class SellerState1Presenter(
                 .getAccounts()
                 .onSuccess { accounts ->
                     val userDefinedAccounts = accounts.filterIsInstance<UserDefinedFiatAccount>()
-                    _accounts.value = userDefinedAccounts
+                    _uiState.update { it.copy(accounts = userDefinedAccounts) }
                     userDefinedAccounts.firstOrNull()?.let { account ->
-                        _paymentAccountDataEntry.value =
-                            _paymentAccountDataEntry.value.updateValue(
-                                account.accountPayload.accountData,
+                        _uiState.update {
+                            it.copy(
+                                paymentAccountDataEntry = it.paymentAccountDataEntry.updateValue(account.accountPayload.accountData),
+                                paymentAccountName = account.accountName,
                             )
-                        _paymentAccountName.value = account.accountName
+                        }
                     }
                 }.onFailure { error ->
                     log.e(error) { "Failed to load accounts" }
@@ -59,12 +55,26 @@ class SellerState1Presenter(
     }
 
     override fun onViewUnattaching() {
-        _paymentAccountDataEntry.value = _paymentAccountDataEntry.value.updateValue("")
+        onPaymentDataInput("")
         super.onViewUnattaching()
     }
 
-    fun onPaymentDataInput(value: String) {
-        _paymentAccountDataEntry.value = _paymentAccountDataEntry.value.updateValue(value)
+    fun onAction(action: SellerState1UiAction) {
+        when (action) {
+            is SellerState1UiAction.OnPaymentDataInput -> onPaymentDataInput(action.value)
+            is SellerState1UiAction.OnAccountSelect -> onAccountSelect(action.index)
+            SellerState1UiAction.OnSendPaymentData -> onSendPaymentData()
+        }
+    }
+
+    private fun onPaymentDataInput(value: String) {
+        _uiState.update { it.copy(paymentAccountDataEntry = it.paymentAccountDataEntry.updateValue(value)) }
+    }
+
+    private fun onAccountSelect(index: Int) {
+        val account = _uiState.value.accounts.getOrNull(index) ?: return
+        _uiState.update { it.copy(paymentAccountName = account.accountName) }
+        onPaymentDataInput(account.accountPayload.accountData)
     }
 
     private fun validatePaymentAccountData(value: String): String? =
@@ -78,17 +88,13 @@ class SellerState1Presenter(
             else -> null
         }
 
-    fun setPaymentAccountName(value: String) {
-        _paymentAccountName.value = value
-    }
-
-    fun onSendPaymentData() {
-        val paymentAccountData = _paymentAccountDataEntry.value.value
+    private fun onSendPaymentData() {
+        val paymentAccountData = _uiState.value.paymentAccountDataEntry.value
         if (paymentAccountData.isEmpty()) return
 
-        val validatedEntry = _paymentAccountDataEntry.value.validate()
+        val validatedEntry = _uiState.value.paymentAccountDataEntry.validate()
         if (!validatedEntry.isValid) {
-            _paymentAccountDataEntry.value = validatedEntry
+            _uiState.update { it.copy(paymentAccountDataEntry = validatedEntry) }
             return
         }
         val tradeId = tradesServiceFacade.selectedTrade.value?.tradeId ?: return

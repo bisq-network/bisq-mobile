@@ -15,7 +15,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import network.bisq.mobile.data.replicated.presentation.open_trades.TradeItemPresentationModel
 import network.bisq.mobile.i18n.i18n
 import network.bisq.mobile.presentation.common.ui.components.molecules.dialog.clipboardPrimaryText
-import network.bisq.mobile.presentation.common.ui.components.molecules.inputfield.BitcoinLnAddressFieldType
 import network.bisq.mobile.test.presentation.compose.BisqComposeUiTestBase
 import network.bisq.mobile.test.presentation.compose.CaptureHostWindow
 import network.bisq.mobile.test.presentation.compose.isSecure
@@ -28,7 +27,8 @@ class SellerState3aUiTest : BisqComposeUiTestBase() {
     fun `buyer bitcoin address view blocks screenshots even before the trade loads`() {
         val presenter =
             mockk<SellerState3aPresenter>(relaxed = true) {
-                every { trade } returns MutableStateFlow(null)
+                every { uiState } returns MutableStateFlow(SellerState3aUiState())
+                every { isConfirmSendEnabled } returns MutableStateFlow(true)
             }
         lateinit var window: Window
 
@@ -81,7 +81,7 @@ class SellerState3aUiTest : BisqComposeUiTestBase() {
 
         composeTestRule.onNodeWithContentDescription(QR).performClick()
 
-        verify(exactly = 1) { presenter.onShowQr() }
+        verify(exactly = 1) { presenter.onAction(SellerState3aUiAction.OnShowQr) }
     }
 
     @Test
@@ -104,7 +104,7 @@ class SellerState3aUiTest : BisqComposeUiTestBase() {
             .onNodeWithText("mobile.bisqEasy.tradeState.info.seller.phase3a.qrCode.openInWallet".i18n())
             .performClick()
 
-        verify(exactly = 1) { presenter.onOpenInWallet("bitcoin:$BUYER_ADDRESS?amount=0.0025") }
+        verify(exactly = 1) { presenter.onAction(SellerState3aUiAction.OnOpenInWallet("bitcoin:$BUYER_ADDRESS?amount=0.0025")) }
     }
 
     @Test
@@ -128,13 +128,8 @@ class SellerState3aUiTest : BisqComposeUiTestBase() {
                 every { bisqEasyTradeModel.bitcoinPaymentData } returns MutableStateFlow(bitcoinPaymentData)
             }
         return mockk(relaxed = true) {
-            every { trade } returns MutableStateFlow(shownTrade)
-            every { paymentProof } returns MutableStateFlow(null)
-            every { buttonEnabled } returns MutableStateFlow(true)
+            every { uiState } returns MutableStateFlow(SellerState3aUiState(trade = shownTrade, isQrSheetVisible = isQrSheetVisible))
             every { isConfirmSendEnabled } returns MutableStateFlow(false)
-            every { isLightning } returns MutableStateFlow(false)
-            every { bitcoinLnAddressFieldType } returns MutableStateFlow(BitcoinLnAddressFieldType.Bitcoin)
-            every { this@mockk.isQrSheetVisible } returns MutableStateFlow(isQrSheetVisible)
         }
     }
 

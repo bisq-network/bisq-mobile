@@ -15,7 +15,8 @@ class BuyerStateLightning3bUiTest : BisqComposeUiTestBase() {
     fun `lightning preimage view blocks screenshots even before the trade loads`() {
         val presenter =
             mockk<BuyerStateLightning3bPresenter>(relaxed = true) {
-                every { selectedTrade } returns MutableStateFlow(null)
+                every { uiState } returns MutableStateFlow(BuyerStateLightning3bUiState())
+                every { isCompleteTradeEnabled } returns MutableStateFlow(true)
             }
         lateinit var window: Window
 

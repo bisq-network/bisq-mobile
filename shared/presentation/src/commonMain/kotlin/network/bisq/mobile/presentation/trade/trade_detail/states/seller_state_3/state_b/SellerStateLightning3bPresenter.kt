@@ -3,6 +3,7 @@ package network.bisq.mobile.presentation.trade.trade_detail.states.seller_state_
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import network.bisq.mobile.data.replicated.chat.ChatMessageTypeEnum
 import network.bisq.mobile.data.replicated.chat.bisq_easy.open_trades.BisqEasyOpenTradeChannel
@@ -15,20 +16,17 @@ class SellerStateLightning3bPresenter(
     mainPresenter: MainPresenter,
     private val tradesServiceFacade: TradesServiceFacade,
 ) : BasePresenter(mainPresenter) {
-    private val _buyerHasConfirmedBitcoinReceipt: MutableStateFlow<Boolean> = MutableStateFlow(false)
-    val buyerHasConfirmedBitcoinReceipt: StateFlow<Boolean> = _buyerHasConfirmedBitcoinReceipt.asStateFlow()
+    private val _uiState = MutableStateFlow(SellerStateLightning3bUiState(trade = tradesServiceFacade.selectedTrade.value))
+    val uiState: StateFlow<SellerStateLightning3bUiState> = _uiState.asStateFlow()
 
     private val _isSkipWaitingEnabled = MutableStateFlow(true)
     val isSkipWaitingEnabled: StateFlow<Boolean> = _isSkipWaitingEnabled.asStateFlow()
-
-    fun setBuyerHasConfirmedBitcoinReceipt(value: Boolean) {
-        _buyerHasConfirmedBitcoinReceipt.value = value
-    }
 
     override fun onViewAttached() {
         super.onViewAttached()
         val selectedTrade = tradesServiceFacade.selectedTrade.value!!
         val bisqEasyOpenTradeChannelModel = selectedTrade.bisqEasyOpenTradeChannelModel
+        _uiState.update { it.copy(trade = selectedTrade) }
         val peersUserName = bisqEasyOpenTradeChannelModel.getPeer().userName
 
         presenterScope.launch {
@@ -47,7 +45,7 @@ class SellerStateLightning3bPresenter(
                                 encodedWithNickName,
                             )
                         ) {
-                            _buyerHasConfirmedBitcoinReceipt.value = true
+                            _uiState.update { it.copy(buyerHasConfirmedBitcoinReceipt = true) }
                         }
                     }
                 }
@@ -55,8 +53,15 @@ class SellerStateLightning3bPresenter(
         }
     }
 
-    fun skipWaiting() {
-        val tradeId = tradesServiceFacade.selectedTrade.value?.tradeId ?: return
+    fun onAction(action: SellerStateLightning3bUiAction) {
+        when (action) {
+            SellerStateLightning3bUiAction.OnSkipWaiting -> skipWaiting()
+            SellerStateLightning3bUiAction.OnCompleteTrade -> completeTrade()
+        }
+    }
+
+    private fun skipWaiting() {
+        val tradeId = _uiState.value.trade?.tradeId ?: return
         guardedSuspendAction(
             _isSkipWaitingEnabled,
             "skipWaiting",
@@ -68,7 +73,7 @@ class SellerStateLightning3bPresenter(
         }
     }
 
-    fun completeTrade() {
+    private fun completeTrade() {
         skipWaiting()
     }
 

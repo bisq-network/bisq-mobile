@@ -36,8 +36,8 @@ class BuyerStateLightning3bPresenterTest : PresentationKoinTestBase() {
                 Result.success(Unit)
             }
 
-            presenter.onCompleteTrade()
-            presenter.onCompleteTrade()
+            presenter.onAction(BuyerStateLightning3bUiAction.OnCompleteTrade)
+            presenter.onAction(BuyerStateLightning3bUiAction.OnCompleteTrade)
             advanceUntilIdle()
 
             coVerify(exactly = 1) { tradesServiceFacade.btcConfirmed("trade-1") }
@@ -51,7 +51,7 @@ class BuyerStateLightning3bPresenterTest : PresentationKoinTestBase() {
             coEvery { tradesServiceFacade.btcConfirmed("trade-1") } returns
                 Result.failure(RuntimeException("failed"))
 
-            presenter.onCompleteTrade()
+            presenter.onAction(BuyerStateLightning3bUiAction.OnCompleteTrade)
             advanceUntilIdle()
 
             assertTrue(presenter.isCompleteTradeEnabled.value)
@@ -63,7 +63,7 @@ class BuyerStateLightning3bPresenterTest : PresentationKoinTestBase() {
             val presenter = BuyerStateLightning3bPresenter(mainPresenter, tradesServiceFacade)
             coEvery { tradesServiceFacade.btcConfirmed("trade-1") } throws RuntimeException("failed")
 
-            presenter.onCompleteTrade()
+            presenter.onAction(BuyerStateLightning3bUiAction.OnCompleteTrade)
             advanceUntilIdle()
 
             assertTrue(presenter.isCompleteTradeEnabled.value)
@@ -77,7 +77,7 @@ class BuyerStateLightning3bPresenterTest : PresentationKoinTestBase() {
                 delay(Long.MAX_VALUE)
                 Result.success(Unit)
             }
-            presenter.onCompleteTrade()
+            presenter.onAction(BuyerStateLightning3bUiAction.OnCompleteTrade)
             runCurrent()
 
             presenter.onViewUnattaching()
@@ -92,9 +92,24 @@ class BuyerStateLightning3bPresenterTest : PresentationKoinTestBase() {
             val presenter = BuyerStateLightning3bPresenter(mainPresenter, tradesServiceFacade)
             coEvery { tradesServiceFacade.btcConfirmed(any()) } returns Result.success(Unit)
 
-            presenter.onCompleteTrade()
+            presenter.onAction(BuyerStateLightning3bUiAction.OnCompleteTrade)
             // Before the launched action runs: a deep link or notification switched the selection.
             selectedTrade.value = tradeWithId("trade-2")
+            advanceUntilIdle()
+
+            coVerify(exactly = 1) { tradesServiceFacade.btcConfirmed("trade-1") }
+            coVerify(exactly = 0) { tradesServiceFacade.btcConfirmed("trade-2") }
+        }
+
+    @Test
+    fun `complete trade acts on the trade the step shows when the selection moved on first`() =
+        runTest {
+            val presenter = BuyerStateLightning3bPresenter(mainPresenter, tradesServiceFacade)
+            coEvery { tradesServiceFacade.btcConfirmed(any()) } returns Result.success(Unit)
+            // The selection moved on before the step's view caught up: the step still shows trade-1.
+            selectedTrade.value = tradeWithId("trade-2")
+
+            presenter.onAction(BuyerStateLightning3bUiAction.OnCompleteTrade)
             advanceUntilIdle()
 
             coVerify(exactly = 1) { tradesServiceFacade.btcConfirmed("trade-1") }

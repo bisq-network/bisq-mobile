@@ -90,6 +90,22 @@ class OpenTradesNotificationServiceStateTest : PresentationKoinTestBase() {
             verify(exactly = 1) { notificationController.notify(any<NotificationBuilder.() -> Unit>()) }
         }
 
+    /** Every way a trade ends is announced, including the peer cancelling it. */
+    @Test
+    fun `every final state posts the trade concluded notification`() =
+        runTest {
+            var posted = 0
+            every { notificationController.notify(any<NotificationBuilder.() -> Unit>()) } answers { posted++ }
+
+            BisqEasyTradeStateEnum.entries.filter { it.isFinalState }.forEach { state ->
+                posted = 0
+
+                service.handleTradeStateNotification(mockTrade(isMaker = true, isTaker = false), state)
+
+                assertEquals(1, posted, "notifications posted for $state")
+            }
+        }
+
     /**
      * Asserts the peer name and the policy together, on purpose. Pinning the policy alone says
      * nothing about why it is the right one, and the wrong policy was held in place for a while by a

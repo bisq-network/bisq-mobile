@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,22 +36,19 @@ import network.bisq.mobile.presentation.settings.support.SupportChannelLink
  */
 @Composable
 fun TradeOutOfSyncPane(
-    presenter: OpenTradePresenter,
-    headerPresenter: TradeDetailsHeaderPresenter,
+    uiState: OpenTradeUiState,
+    onAction: (OpenTradeUiAction) -> Unit,
+    onReportToMediator: () -> Unit,
 ) {
-    val isTradeOutOfSync by presenter.isTradeOutOfSync.collectAsState()
-    val isInMediation by presenter.isInMediation.collectAsState()
-    val isSupportChannelAvailable by presenter.isSupportChannelAvailable.collectAsState()
-
-    if (!isTradeOutOfSync) return
+    if (!uiState.isTradeOutOfSync) return
 
     BisqGap.V2()
     TradeOutOfSyncPaneContent(
-        showReportToMediator = !isInMediation,
-        showSupportChannel = isSupportChannelAvailable && !isInMediation,
-        onOpenChat = presenter::onOpenChat,
-        onReportToMediator = headerPresenter::onOpenMediationConfirmationDialog,
-        onOpenSupportChannel = presenter::onOpenSupportChannel,
+        showReportToMediator = !uiState.isInMediation,
+        showSupportChannel = uiState.isSupportChannelAvailable && !uiState.isInMediation,
+        onOpenChat = { onAction(OpenTradeUiAction.OnOpenChat) },
+        onReportToMediator = onReportToMediator,
+        onOpenSupportChannel = { onAction(OpenTradeUiAction.OnOpenSupportChannel) },
     )
 }
 

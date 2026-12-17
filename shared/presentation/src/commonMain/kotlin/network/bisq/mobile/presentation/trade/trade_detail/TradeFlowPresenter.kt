@@ -5,8 +5,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import network.bisq.mobile.data.replicated.presentation.open_trades.TradeItemPresentationModel
 import network.bisq.mobile.data.replicated.trade.TradeRoleEnumExtensions.isSeller
 import network.bisq.mobile.data.replicated.trade.bisq_easy.protocol.BisqEasyTradeStateEnum
 import network.bisq.mobile.data.replicated.trade.bisq_easy.protocol.BisqEasyTradeStateEnum.BTC_CONFIRMED
@@ -74,20 +74,10 @@ class TradeFlowPresenter(
     private val tradesServiceFacade: TradesServiceFacade,
     val tradeStatesProvider: TradeStatesProvider,
 ) : BasePresenter(mainPresenter) {
-    val buyerState4Presenter = tradeStatesProvider.buyerState4Presenter
-    val sellerState4Presenter = tradeStatesProvider.sellerState4Presenter
+    val state4Presenter = tradeStatesProvider.state4Presenter
 
-    val selectedTrade: StateFlow<TradeItemPresentationModel?> get() = tradesServiceFacade.selectedTrade
-    val steps =
-        listOf(
-            TradeFlowStep.ACCOUNT_DETAILS,
-            TradeFlowStep.FIAT_PAYMENT,
-            TradeFlowStep.BITCOIN_TRANSFER,
-            TradeFlowStep.TRADE_COMPLETED,
-        )
-
-    private val _tradePhaseState: MutableStateFlow<TradePhaseState> = MutableStateFlow(TradePhaseState.INIT)
-    val tradePhaseState: StateFlow<TradePhaseState> = _tradePhaseState.asStateFlow()
+    private val _uiState = MutableStateFlow(TradeFlowUiState(trade = tradesServiceFacade.selectedTrade.value))
+    val uiState: StateFlow<TradeFlowUiState> = _uiState.asStateFlow()
 
     private var isSeller: Boolean = false
     private var isMainChain: Boolean = false
@@ -101,6 +91,10 @@ class TradeFlowPresenter(
         isMainChain = paymentMethod == "MAIN_CHAIN"
 
         presenterScope.launch {
+            tradesServiceFacade.selectedTrade.collect { trade -> _uiState.update { it.copy(trade = trade) } }
+        }
+
+        presenterScope.launch {
             openTradeItemModel.bisqEasyTradeModel.tradeState.collect { tradeState ->
                 log.d { "Trade State Changed to: $tradeState" }
                 tradeStateChanged(tradeState)
@@ -110,8 +104,8 @@ class TradeFlowPresenter(
         // Trade-funnel phase-shown analytics: emit once per phase the user views (the denominator for
         // "reached the step but didn't complete it"). The per-step action outcomes are the numerator.
         presenterScope.launch {
-            tradePhaseState
-                .map { it.toTradePhase() }
+            uiState
+                .map { it.phase.toTradePhase() }
                 .distinctUntilChanged()
                 .collect { phase -> phase?.let { analyticsService.track(AnalyticsEvent.Trade.PhaseOpened(it)) } }
         }
@@ -125,7 +119,7 @@ class TradeFlowPresenter(
         }
 
     override fun onViewUnattaching() {
-        _tradePhaseState.value = TradePhaseState.INIT
+        setPhase(TradePhaseState.INIT)
         isSeller = false
         isMainChain = false
         super.onViewUnattaching()
@@ -138,6 +132,10 @@ class TradeFlowPresenter(
             log.e(e) { "No presenter for trade phase $phase" }
             null
         }
+
+    private fun setPhase(phase: TradePhaseState) {
+        _uiState.update { it.copy(phase = phase) }
+    }
 
     private fun tradeStateChanged(state: BisqEasyTradeStateEnum?) {
         if (state == null) {
@@ -165,9 +163,9 @@ class TradeFlowPresenter(
             TAKER_RECEIVED_TAKE_OFFER_RESPONSE__BUYER_DID_NOT_SENT_BTC_ADDRESS__BUYER_RECEIVED_ACCOUNT_DATA,
             -> {
                 if (isSeller) {
-                    _tradePhaseState.value = SELLER_STATE1
+                    setPhase(SELLER_STATE1)
                 } else {
-                    _tradePhaseState.value = BUYER_STATE1A
+                    setPhase(BUYER_STATE1A)
                 }
             }
             // Seller
@@ -178,20 +176,20 @@ class TradeFlowPresenter(
             TAKER_DID_NOT_RECEIVED_TAKE_OFFER_RESPONSE__SELLER_SENT_ACCOUNT_DATA__SELLER_DID_NOT_RECEIVED_BTC_ADDRESS,
             TAKER_RECEIVED_TAKE_OFFER_RESPONSE__SELLER_SENT_ACCOUNT_DATA__SELLER_RECEIVED_BTC_ADDRESS,
             -> {
-                _tradePhaseState.value = SELLER_STATE2A
+                setPhase(SELLER_STATE2A)
             }
 
             SELLER_RECEIVED_FIAT_SENT_CONFIRMATION -> {
-                _tradePhaseState.value = SELLER_STATE2B
+                setPhase(SELLER_STATE2B)
             }
 
-            SELLER_CONFIRMED_FIAT_RECEIPT -> _tradePhaseState.value = SELLER_STATE3A
+            SELLER_CONFIRMED_FIAT_RECEIPT -> setPhase(SELLER_STATE3A)
 
             SELLER_SENT_BTC_SENT_CONFIRMATION ->
                 if (isMainChain) {
-                    _tradePhaseState.value = SELLER_STATE_MAIN_CHAIN3B
+                    setPhase(SELLER_STATE_MAIN_CHAIN3B)
                 } else {
-                    _tradePhaseState.value = SELLER_STATE_LIGHTNING3B
+                    setPhase(SELLER_STATE_LIGHTNING3B)
                 }
 
             // Buyer
@@ -200,31 +198,31 @@ class TradeFlowPresenter(
             TAKER_DID_NOT_RECEIVED_TAKE_OFFER_RESPONSE__BUYER_SENT_BTC_ADDRESS__BUYER_DID_NOT_RECEIVED_ACCOUNT_DATA,
             MAKER_SENT_TAKE_OFFER_RESPONSE__BUYER_SENT_BTC_ADDRESS__BUYER_DID_NOT_RECEIVED_ACCOUNT_DATA,
             ->
-                _tradePhaseState.value = BUYER_STATE1B
+                setPhase(BUYER_STATE1B)
 
             TAKER_RECEIVED_TAKE_OFFER_RESPONSE__BUYER_SENT_BTC_ADDRESS__BUYER_RECEIVED_ACCOUNT_DATA,
             MAKER_SENT_TAKE_OFFER_RESPONSE__BUYER_SENT_BTC_ADDRESS__BUYER_RECEIVED_ACCOUNT_DATA,
             ->
-                _tradePhaseState.value = BUYER_STATE2A
+                setPhase(BUYER_STATE2A)
 
             BUYER_SENT_FIAT_SENT_CONFIRMATION ->
-                _tradePhaseState.value = BUYER_STATE2B
+                setPhase(BUYER_STATE2B)
 
             BUYER_RECEIVED_SELLERS_FIAT_RECEIPT_CONFIRMATION ->
-                _tradePhaseState.value = BUYER_STATE3A
+                setPhase(BUYER_STATE3A)
 
             BUYER_RECEIVED_BTC_SENT_CONFIRMATION ->
                 if (isMainChain) {
-                    _tradePhaseState.value = BUYER_STATE_MAIN_CHAIN3B
+                    setPhase(BUYER_STATE_MAIN_CHAIN3B)
                 } else {
-                    _tradePhaseState.value = BUYER_STATE_LIGHTNING3B
+                    setPhase(BUYER_STATE_LIGHTNING3B)
                 }
 
             BTC_CONFIRMED -> {
                 if (isSeller) {
-                    _tradePhaseState.value = SELLER_STATE4
+                    setPhase(SELLER_STATE4)
                 } else {
-                    _tradePhaseState.value = BUYER_STATE4
+                    setPhase(BUYER_STATE4)
                 }
             }
 

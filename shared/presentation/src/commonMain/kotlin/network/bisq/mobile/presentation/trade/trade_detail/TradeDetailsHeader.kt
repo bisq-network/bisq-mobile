@@ -65,15 +65,14 @@ import org.koin.compose.koinInject
 fun TradeDetailsHeader(presenter: TradeDetailsHeaderPresenter = koinInject()) {
     RememberPresenterLifecycle(presenter)
 
-    val tradeUiState by presenter.tradeUiState.collectAsState()
-    val sessionUiState by presenter.sessionUiState.collectAsState()
+    val uiState by presenter.uiState.collectAsState()
     val isInterruptTradeEnabled by presenter.isInterruptTradeEnabled.collectAsState()
     val isOpenMediationEnabled by presenter.isOpenMediationEnabled.collectAsState()
 
-    tradeUiState?.let { tradeState ->
+    uiState.trade?.let { tradeState ->
         TradeDetailsHeaderContent(
             tradeUiState = tradeState,
-            sessionUiState = sessionUiState,
+            sessionUiState = uiState.session,
             isInterruptTradeEnabled = isInterruptTradeEnabled,
             isOpenMediationEnabled = isOpenMediationEnabled,
             userProfileIconProvider = presenter.userProfileIconProvider,

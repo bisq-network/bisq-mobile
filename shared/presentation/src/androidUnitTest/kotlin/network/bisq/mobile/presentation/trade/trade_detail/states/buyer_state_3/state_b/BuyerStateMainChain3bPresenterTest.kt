@@ -15,6 +15,7 @@ import network.bisq.mobile.data.service.explorer.ExplorerResult
 import network.bisq.mobile.data.service.explorer.ExplorerServiceFacade
 import network.bisq.mobile.data.service.trades.TradesServiceFacade
 import network.bisq.mobile.presentation.main.MainPresenter
+import network.bisq.mobile.presentation.trade.trade_detail.states.common.MainChain3bUiAction
 import network.bisq.mobile.test.presentation.coroutines.PresentationKoinTestBase
 import kotlin.test.Test
 import kotlin.test.assertNotNull
@@ -42,7 +43,7 @@ class BuyerStateMainChain3bPresenterTest : PresentationKoinTestBase() {
             selectedTrade.value = tradeWithId("trade-1")
             presenter.onViewAttached()
 
-            presenter.onCompleteTrade()
+            presenter.onAction(MainChain3bUiAction.OnCompleteTrade)
             // Before the launched action runs: a deep link or notification switched the selection.
             selectedTrade.value = tradeWithId("trade-2")
             advanceUntilIdle()
@@ -82,10 +83,10 @@ class BuyerStateMainChain3bPresenterTest : PresentationKoinTestBase() {
             selectedTrade.value = tradeWithTx("trade-2", "tx2", "a2", 1000)
             presenter.onViewAttached()
             runCurrent()
-            presenter.onCtaClick()
+            presenter.onAction(MainChain3bUiAction.OnCtaClick)
             runCurrent()
 
-            assertNull(presenter.amountNotMatchingDialogText.value)
+            assertNull(presenter.uiState.value.amountNotMatchingDialogText)
             coVerify(exactly = 1) { tradesServiceFacade.btcConfirmed("trade-2") }
             presenter.onViewUnattaching()
         }
@@ -101,7 +102,7 @@ class BuyerStateMainChain3bPresenterTest : PresentationKoinTestBase() {
             presenter.onViewAttached()
             advanceUntilIdle()
 
-            assertNotNull(presenter.errorMessage.value)
+            assertNotNull(presenter.uiState.value.errorMessage)
         }
 
     @Test
@@ -114,10 +115,10 @@ class BuyerStateMainChain3bPresenterTest : PresentationKoinTestBase() {
             presenter.onViewAttached()
             advanceUntilIdle()
 
-            presenter.onCtaClick()
+            presenter.onAction(MainChain3bUiAction.OnCtaClick)
             advanceUntilIdle()
 
-            assertNotNull(presenter.amountNotMatchingDialogText.value)
+            assertNotNull(presenter.uiState.value.amountNotMatchingDialogText)
             coVerify(exactly = 0) { tradesServiceFacade.btcConfirmed(any()) }
         }
 

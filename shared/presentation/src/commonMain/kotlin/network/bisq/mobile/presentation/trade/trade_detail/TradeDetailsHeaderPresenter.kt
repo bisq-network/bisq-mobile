@@ -39,48 +39,18 @@ class TradeDetailsHeaderPresenter(
         COMPLETED,
     }
 
-    var directionEnum: DirectionEnum = DirectionEnum.BUY
-
     // The trade this header shows and acts on: the one selected when it attached, which is the trade on
     // screen. A later selection belongs to another screen and must change neither what the header shows
     // nor the trade a reject, cancel or mediation reaches; showing one trade while acting on another would
     // be worse than either.
     private var attachedTrade: TradeItemPresentationModel? = null
 
-    private val _tradeCloseType: MutableStateFlow<TradeCloseType?> = MutableStateFlow(null)
-    val tradeCloseType: StateFlow<TradeCloseType?> = _tradeCloseType.asStateFlow()
+    private val _uiState = MutableStateFlow(TradeDetailsHeaderUiState())
+    val uiState: StateFlow<TradeDetailsHeaderUiState> = _uiState.asStateFlow()
 
-    private val _interruptTradeButtonText: MutableStateFlow<String> = MutableStateFlow("")
-    val interruptTradeButtonText: StateFlow<String> = _interruptTradeButtonText.asStateFlow()
-
-    private val _openMediationButtonText: MutableStateFlow<String> = MutableStateFlow("")
-    val openMediationButtonText: StateFlow<String> = _openMediationButtonText.asStateFlow()
-
-    private val _showInterruptionConfirmationDialog = MutableStateFlow(false)
-    val showInterruptionConfirmationDialog: StateFlow<Boolean> = _showInterruptionConfirmationDialog.asStateFlow()
-
-    private val _showMediationConfirmationDialog = MutableStateFlow(false)
-    val showMediationConfirmationDialog: StateFlow<Boolean> = _showMediationConfirmationDialog.asStateFlow()
-
-    private val _isInMediation: MutableStateFlow<Boolean> = MutableStateFlow(false)
-    val isInMediation: StateFlow<Boolean> = _isInMediation.asStateFlow()
-
-    private val _mediationError = MutableStateFlow("")
-    val mediationError: StateFlow<String> = _mediationError.asStateFlow()
-
-    private val _tradeUiState = MutableStateFlow<TradeDetailsHeaderTradeUiState?>(null)
-    val tradeUiState: StateFlow<TradeDetailsHeaderTradeUiState?> = _tradeUiState.asStateFlow()
-
-    private val _sessionUiState = MutableStateFlow(TradeDetailsHeaderSessionUiState())
-    val sessionUiState: StateFlow<TradeDetailsHeaderSessionUiState> = _sessionUiState.asStateFlow()
-
+    // Guards for guardedSuspendAction; the view reads them as separate flows.
     private val _isInterruptTradeEnabled = MutableStateFlow(true)
     val isInterruptTradeEnabled: StateFlow<Boolean> = _isInterruptTradeEnabled.asStateFlow()
-
-    // Gates the interrupt-reason chips: asking "why?" when the answer feeds analytics the user
-    // declined would be dishonest. Defaults to false — never show until proven opted-in.
-    private val _isAnalyticsEnabled = MutableStateFlow(false)
-    val isAnalyticsEnabled: StateFlow<Boolean> = _isAnalyticsEnabled.asStateFlow()
 
     private val _isOpenMediationEnabled = MutableStateFlow(true)
     val isOpenMediationEnabled: StateFlow<Boolean> = _isOpenMediationEnabled.asStateFlow()
@@ -92,7 +62,7 @@ class TradeDetailsHeaderPresenter(
 
         presenterScope.launch {
             settingsRepository.data.collect { settings ->
-                _isAnalyticsEnabled.value = settings.analyticsEnabled
+                _uiState.update { it.copy(isAnalyticsEnabled = settings.analyticsEnabled) }
             }
         }
 
@@ -108,15 +78,12 @@ class TradeDetailsHeaderPresenter(
                 openTradeItemModel.toHeaderTradeUiState(isSmall)
             }.distinctUntilChanged()
                 .collect { state ->
-                    _tradeUiState.value = state
+                    _uiState.update { it.copy(trade = state) }
                 }
         }
 
-        if (openTradeItemModel.bisqEasyTradeModel.isSeller) {
-            directionEnum = DirectionEnum.SELL
-        } else {
-            directionEnum = DirectionEnum.BUY
-        }
+        val directionEnum = if (openTradeItemModel.bisqEasyTradeModel.isSeller) DirectionEnum.SELL else DirectionEnum.BUY
+        _uiState.update { it.copy(directionEnum = directionEnum) }
 
         presenterScope.launch {
             openTradeItemModel.bisqEasyTradeModel.tradeState.collect {
@@ -126,16 +93,12 @@ class TradeDetailsHeaderPresenter(
 
         presenterScope.launch {
             openTradeItemModel.bisqEasyOpenTradeChannelModel.isInMediation.collect {
-                this@TradeDetailsHeaderPresenter._isInMediation.value = it
+                _uiState.update { state -> state.copy(session = state.session.copy(isInMediation = it)) }
             }
         }
 
         presenterScope.launch {
             val tradeModel = openTradeItemModel.bisqEasyTradeModel
-            val actionsFlow =
-                combine(interruptTradeButtonText, openMediationButtonText, isInMediation, tradeCloseType) { interruptTradeButtonText, openMediationButtonText, isInMediation, tradeCloseType ->
-                    Actions(interruptTradeButtonText, openMediationButtonText, isInMediation, tradeCloseType)
-                }
             val paymentDataFlow =
                 combine(tradeModel.paymentProof, tradeModel.bitcoinPaymentData) { paymentProof, receiverAddress ->
                     PaymentData(paymentProof, receiverAddress)
@@ -151,17 +114,15 @@ class TradeDetailsHeaderPresenter(
                         takeOfferDate = tradeModel.takeOfferDate,
                     )
                 }
-            combine(actionsFlow, paymentDataFlow, formattedTradeDurationFlow) { actions, payment, formattedTradeDuration ->
-                _sessionUiState.update { prev ->
-                    prev.copy(
-                        showDetails = prev.showDetails,
-                        interruptTradeButtonText = actions.interruptTradeButtonText,
-                        openMediationButtonText = actions.openMediationButtonText,
-                        isInMediation = actions.isInMediation,
-                        isCompleted = actions.tradeCloseType == TradeCloseType.COMPLETED,
-                        paymentProof = payment.paymentProof,
-                        receiverAddress = payment.receiverAddress,
-                        formattedTradeDuration = formattedTradeDuration,
+            combine(paymentDataFlow, formattedTradeDurationFlow) { payment, formattedTradeDuration ->
+                _uiState.update { state ->
+                    state.copy(
+                        session =
+                            state.session.copy(
+                                paymentProof = payment.paymentProof,
+                                receiverAddress = payment.receiverAddress,
+                                formattedTradeDuration = formattedTradeDuration,
+                            ),
                     )
                 }
             }.collect { }
@@ -170,9 +131,19 @@ class TradeDetailsHeaderPresenter(
 
     fun onAction(action: TradeDetailsHeaderUiAction) {
         when (action) {
-            TradeDetailsHeaderUiAction.ToggleHeader -> onToggleHeader()
-            TradeDetailsHeaderUiAction.OpenInterruptionConfirmationDialog -> onOpenInterruptionConfirmationDialog()
-            TradeDetailsHeaderUiAction.OpenMediationConfirmationDialog -> onOpenMediationConfirmationDialog()
+            TradeDetailsHeaderUiAction.ToggleHeader ->
+                _uiState.update { it.copy(session = it.session.copy(showDetails = !it.session.showDetails)) }
+            TradeDetailsHeaderUiAction.OpenInterruptionConfirmationDialog ->
+                _uiState.update { it.copy(showInterruptionConfirmationDialog = true) }
+            TradeDetailsHeaderUiAction.DismissInterruptionConfirmationDialog ->
+                _uiState.update { it.copy(showInterruptionConfirmationDialog = false) }
+            is TradeDetailsHeaderUiAction.ConfirmInterruptTrade -> onInterruptTrade(action.confirmedCloseType, action.reason)
+            TradeDetailsHeaderUiAction.OpenMediationConfirmationDialog ->
+                _uiState.update { it.copy(showMediationConfirmationDialog = true) }
+            TradeDetailsHeaderUiAction.DismissMediationConfirmationDialog ->
+                _uiState.update { it.copy(showMediationConfirmationDialog = false) }
+            TradeDetailsHeaderUiAction.ConfirmOpenMediation -> onOpenMediation()
+            TradeDetailsHeaderUiAction.DismissMediationError -> _uiState.update { it.copy(mediationError = "") }
             TradeDetailsHeaderUiAction.OpenPeerProfile -> onOpenPeerProfile()
         }
     }
@@ -188,11 +159,12 @@ class TradeDetailsHeaderPresenter(
     }
 
     private fun tradeStateChanged(state: BisqEasyTradeStateEnum?) {
-        _tradeCloseType.value = null
-        _interruptTradeButtonText.value = ""
-        _openMediationButtonText.value = ""
+        var closeType: TradeCloseType? = null
+        var interruptTradeButtonText = ""
+        var openMediationButtonText = ""
 
         if (state == null) {
+            publishTradeState(closeType, interruptTradeButtonText, openMediationButtonText)
             return
         }
 
@@ -208,7 +180,7 @@ class TradeDetailsHeaderPresenter(
             BisqEasyTradeStateEnum.MAKER_SENT_TAKE_OFFER_RESPONSE__BUYER_SENT_BTC_ADDRESS__BUYER_DID_NOT_RECEIVED_ACCOUNT_DATA,
             -> {
                 // Before account data are exchange we use `Report to mediator`, after that `Request mediation`
-                _openMediationButtonText.value = "bisqEasy.tradeState.reportToMediator".i18n() // Report to mediator
+                openMediationButtonText = "bisqEasy.tradeState.reportToMediator".i18n() // Report to mediator
             }
 
             BisqEasyTradeStateEnum.TAKER_RECEIVED_TAKE_OFFER_RESPONSE__BUYER_DID_NOT_SENT_BTC_ADDRESS__BUYER_RECEIVED_ACCOUNT_DATA,
@@ -239,7 +211,7 @@ class TradeDetailsHeaderPresenter(
             BisqEasyTradeStateEnum.SELLER_SENT_BTC_SENT_CONFIRMATION,
             BisqEasyTradeStateEnum.BUYER_RECEIVED_BTC_SENT_CONFIRMATION,
             -> {
-                _openMediationButtonText.value = "bisqEasy.tradeState.requestMediation".i18n() // Request mediator
+                openMediationButtonText = "bisqEasy.tradeState.requestMediation".i18n() // Request mediator
             }
 
             BisqEasyTradeStateEnum.BTC_CONFIRMED,
@@ -265,8 +237,8 @@ class TradeDetailsHeaderPresenter(
             BisqEasyTradeStateEnum.TAKER_RECEIVED_TAKE_OFFER_RESPONSE__BUYER_DID_NOT_SENT_BTC_ADDRESS__BUYER_DID_NOT_RECEIVED_ACCOUNT_DATA,
             BisqEasyTradeStateEnum.TAKER_DID_NOT_RECEIVED_TAKE_OFFER_RESPONSE__BUYER_SENT_BTC_ADDRESS__BUYER_DID_NOT_RECEIVED_ACCOUNT_DATA,
             -> {
-                _tradeCloseType.value = TradeCloseType.REJECT
-                _interruptTradeButtonText.value = "bisqEasy.openTrades.rejectTrade".i18n() // Reject trade
+                closeType = TradeCloseType.REJECT
+                interruptTradeButtonText = "bisqEasy.openTrades.rejectTrade".i18n() // Reject trade
             }
 
             BisqEasyTradeStateEnum.MAKER_SENT_TAKE_OFFER_RESPONSE__SELLER_DID_NOT_SENT_ACCOUNT_DATA__SELLER_RECEIVED_BTC_ADDRESS,
@@ -293,12 +265,12 @@ class TradeDetailsHeaderPresenter(
             BisqEasyTradeStateEnum.BUYER_RECEIVED_SELLERS_FIAT_RECEIPT_CONFIRMATION,
             BisqEasyTradeStateEnum.BUYER_RECEIVED_BTC_SENT_CONFIRMATION,
             -> {
-                _tradeCloseType.value = TradeCloseType.CANCEL
-                _interruptTradeButtonText.value = "bisqEasy.openTrades.cancelTrade".i18n()
+                closeType = TradeCloseType.CANCEL
+                interruptTradeButtonText = "bisqEasy.openTrades.cancelTrade".i18n()
             }
 
             BisqEasyTradeStateEnum.BTC_CONFIRMED -> {
-                _tradeCloseType.value = TradeCloseType.COMPLETED
+                closeType = TradeCloseType.COMPLETED
             }
 
             BisqEasyTradeStateEnum.REJECTED,
@@ -310,28 +282,41 @@ class TradeDetailsHeaderPresenter(
             -> {
             }
         }
+
+        publishTradeState(closeType, interruptTradeButtonText, openMediationButtonText)
     }
 
-    fun onOpenInterruptionConfirmationDialog() {
-        _showInterruptionConfirmationDialog.value = true
-    }
-
-    fun onCloseInterruptionConfirmationDialog() {
-        _showInterruptionConfirmationDialog.value = false
+    private fun publishTradeState(
+        closeType: TradeCloseType?,
+        interruptTradeButtonText: String,
+        openMediationButtonText: String,
+    ) {
+        _uiState.update {
+            it.copy(
+                tradeCloseType = closeType,
+                session =
+                    it.session.copy(
+                        interruptTradeButtonText = interruptTradeButtonText,
+                        openMediationButtonText = openMediationButtonText,
+                        isCompleted = closeType == TradeCloseType.COMPLETED,
+                    ),
+            )
+        }
     }
 
     /** [confirmedCloseType] is the type the dialog showed when the user confirmed. */
-    fun onInterruptTrade(
+    private fun onInterruptTrade(
         confirmedCloseType: TradeCloseType?,
         reason: AnalyticsEvent.Trade.InterruptReason = AnalyticsEvent.Trade.InterruptReason.UNSPECIFIED,
     ) {
-        _showInterruptionConfirmationDialog.value = false
+        _uiState.update { it.copy(showInterruptionConfirmationDialog = false) }
         val tradeId = attachedTrade?.tradeId ?: return
         guardedSuspendAction(_isInterruptTradeEnabled, "onInterruptTrade") {
-            val closeType = tradeCloseType.value
+            val closeType = _uiState.value.tradeCloseType
             if (closeType != confirmedCloseType) {
                 // The trade moved on since the dialog was shown: ask again with the current type, if any.
-                _showInterruptionConfirmationDialog.value = closeType == TradeCloseType.REJECT || closeType == TradeCloseType.CANCEL
+                val reopen = closeType == TradeCloseType.REJECT || closeType == TradeCloseType.CANCEL
+                _uiState.update { it.copy(showInterruptionConfirmationDialog = reopen) }
                 return@guardedSuspendAction
             }
             when (confirmedCloseType) {
@@ -353,71 +338,40 @@ class TradeDetailsHeaderPresenter(
 
                 else -> Unit
             }
-            _showInterruptionConfirmationDialog.value = false
+            _uiState.update { it.copy(showInterruptionConfirmationDialog = false) }
         }
     }
 
-    fun onOpenMediationConfirmationDialog() {
-        _showMediationConfirmationDialog.value = true
-    }
-
-    fun onCloseMediationConfirmationDialog() {
-        _showMediationConfirmationDialog.value = false
-    }
-
-    fun onOpenMediation() {
+    private fun onOpenMediation() {
         val trade = attachedTrade
         if (trade == null) {
-            _mediationError.value = "mobile.bisqEasy.tradeState.mediationFailed".i18n()
+            _uiState.update { it.copy(mediationError = "mobile.bisqEasy.tradeState.mediationFailed".i18n()) }
             return
         }
         guardedSuspendAction(_isOpenMediationEnabled, "onOpenMediation") {
-            _showMediationConfirmationDialog.value = false
+            _uiState.update { it.copy(showMediationConfirmationDialog = false) }
             mediationServiceFacade
                 .reportToMediator(trade)
                 .onFailure { exception ->
                     when (exception) {
                         is MediatorNotAvailableException -> {
-                            _mediationError.value =
-                                "mobile.takeOffer.noMediatorAvailable.warning".i18n()
+                            _uiState.update { it.copy(mediationError = "mobile.takeOffer.noMediatorAvailable.warning".i18n()) }
                         }
 
                         else -> {
-                            _mediationError.value =
-                                "mobile.bisqEasy.tradeState.mediationFailed".i18n()
+                            _uiState.update { it.copy(mediationError = "mobile.bisqEasy.tradeState.mediationFailed".i18n()) }
                         }
                     }
                 }
         }
     }
 
-    fun onCloseMediationErrorDialog() {
-        _mediationError.value = ""
-    }
-
-    fun onToggleHeader() {
-        _sessionUiState.update { it.copy(showDetails = !it.showDetails) }
-    }
-
     private fun reset() {
-        _tradeCloseType.value = null
-        _isInMediation.value = false
-        _interruptTradeButtonText.value = ""
-        _openMediationButtonText.value = ""
-        _showInterruptionConfirmationDialog.value = false
-        _showMediationConfirmationDialog.value = false
-        _mediationError.value = ""
-        _tradeUiState.value = null
-        _sessionUiState.value = TradeDetailsHeaderSessionUiState()
+        // Keeps the analytics opt-in and the direction: the settings collector owns the first, and both
+        // are only ever re-set on attach.
+        _uiState.update { TradeDetailsHeaderUiState(directionEnum = it.directionEnum, isAnalyticsEnabled = it.isAnalyticsEnabled) }
         attachedTrade = null
     }
-
-    private data class Actions(
-        val interruptTradeButtonText: String,
-        val openMediationButtonText: String,
-        val isInMediation: Boolean,
-        val tradeCloseType: TradeCloseType?,
-    )
 
     private data class PaymentData(
         val paymentProof: String?,
