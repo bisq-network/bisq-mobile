@@ -33,7 +33,7 @@ class SellerState2bPresenter(
     }
 
     private fun onConfirmFiatReceipt() {
-        val tradeId = tradesServiceFacade.selectedTrade.value?.tradeId ?: return
+        val tradeId = _uiState.value.trade?.tradeId ?: return
         guardedSuspendAction(
             _isConfirmFiatReceiptEnabled,
             "onConfirmFiatReceipt",

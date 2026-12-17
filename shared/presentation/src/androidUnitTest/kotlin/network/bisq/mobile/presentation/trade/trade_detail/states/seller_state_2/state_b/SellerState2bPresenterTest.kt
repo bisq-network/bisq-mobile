@@ -71,5 +71,20 @@ class SellerState2bPresenterTest : PresentationKoinTestBase() {
             coVerify(exactly = 0) { tradesServiceFacade.sellerConfirmFiatReceipt("trade-2") }
         }
 
+    @Test
+    fun `confirm fiat receipt acts on the trade the step shows when the selection moved on first`() =
+        runTest {
+            val presenter = SellerState2bPresenter(mainPresenter, tradesServiceFacade)
+            coEvery { tradesServiceFacade.sellerConfirmFiatReceipt(any()) } returns Result.success(Unit)
+            // The selection moved on before the step's view caught up: the step still shows trade-1.
+            selectedTrade.value = tradeWithId("trade-2")
+
+            presenter.onAction(SellerState2bUiAction.OnConfirmFiatReceipt)
+            advanceUntilIdle()
+
+            coVerify(exactly = 1) { tradesServiceFacade.sellerConfirmFiatReceipt("trade-1") }
+            coVerify(exactly = 0) { tradesServiceFacade.sellerConfirmFiatReceipt("trade-2") }
+        }
+
     private fun tradeWithId(id: String): TradeItemPresentationModel = mockk(relaxed = true) { every { tradeId } returns id }
 }

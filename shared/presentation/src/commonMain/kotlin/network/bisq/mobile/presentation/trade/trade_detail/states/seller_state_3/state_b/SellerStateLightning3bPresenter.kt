@@ -16,7 +16,7 @@ class SellerStateLightning3bPresenter(
     mainPresenter: MainPresenter,
     private val tradesServiceFacade: TradesServiceFacade,
 ) : BasePresenter(mainPresenter) {
-    private val _uiState = MutableStateFlow(SellerStateLightning3bUiState())
+    private val _uiState = MutableStateFlow(SellerStateLightning3bUiState(trade = tradesServiceFacade.selectedTrade.value))
     val uiState: StateFlow<SellerStateLightning3bUiState> = _uiState.asStateFlow()
 
     private val _isSkipWaitingEnabled = MutableStateFlow(true)
@@ -61,7 +61,7 @@ class SellerStateLightning3bPresenter(
     }
 
     private fun skipWaiting() {
-        val tradeId = tradesServiceFacade.selectedTrade.value?.tradeId ?: return
+        val tradeId = _uiState.value.trade?.tradeId ?: return
         guardedSuspendAction(
             _isSkipWaitingEnabled,
             "skipWaiting",

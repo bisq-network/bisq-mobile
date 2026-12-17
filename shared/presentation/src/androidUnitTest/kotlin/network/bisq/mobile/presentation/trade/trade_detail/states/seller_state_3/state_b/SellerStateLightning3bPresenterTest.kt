@@ -84,5 +84,20 @@ class SellerStateLightning3bPresenterTest : PresentationKoinTestBase() {
             coVerify(exactly = 0) { tradesServiceFacade.btcConfirmed("trade-2") }
         }
 
+    @Test
+    fun `skip waiting acts on the trade the step shows when the selection moved on first`() =
+        runTest {
+            val presenter = SellerStateLightning3bPresenter(mainPresenter, tradesServiceFacade)
+            coEvery { tradesServiceFacade.btcConfirmed(any()) } returns Result.success(Unit)
+            // The selection moved on before the step's view caught up: the step still shows trade-1.
+            selectedTrade.value = tradeWithId("trade-2")
+
+            presenter.onAction(SellerStateLightning3bUiAction.OnSkipWaiting)
+            advanceUntilIdle()
+
+            coVerify(exactly = 1) { tradesServiceFacade.btcConfirmed("trade-1") }
+            coVerify(exactly = 0) { tradesServiceFacade.btcConfirmed("trade-2") }
+        }
+
     private fun tradeWithId(id: String): TradeItemPresentationModel = mockk(relaxed = true) { every { tradeId } returns id }
 }
