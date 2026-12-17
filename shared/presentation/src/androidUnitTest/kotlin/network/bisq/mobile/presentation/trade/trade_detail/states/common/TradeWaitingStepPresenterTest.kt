@@ -51,5 +51,28 @@ class TradeWaitingStepPresenterTest : PresentationKoinTestBase() {
             presenter.onViewUnattaching()
         }
 
+    @Test
+    fun `follows selection changes after the view is attached`() =
+        runTest {
+            val tradeA = trade("trade-a")
+            val tradeB = trade("trade-b")
+            val presenter = createPresenter()
+            presenter.onViewAttached()
+            advanceUntilIdle()
+
+            selectedTrade.value = tradeA
+            advanceUntilIdle()
+            assertEquals(tradeA, presenter.uiState.value.trade)
+
+            selectedTrade.value = tradeB
+            advanceUntilIdle()
+            assertEquals(tradeB, presenter.uiState.value.trade)
+
+            selectedTrade.value = null
+            advanceUntilIdle()
+            assertNull(presenter.uiState.value.trade)
+            presenter.onViewUnattaching()
+        }
+
     private fun trade(id: String): TradeItemPresentationModel = mockk(relaxed = true) { every { tradeId } returns id }
 }
