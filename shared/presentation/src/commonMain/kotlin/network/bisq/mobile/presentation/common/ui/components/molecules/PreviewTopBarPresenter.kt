@@ -28,8 +28,6 @@ class PreviewTopBarPresenter : ITopBarPresenter {
 
     private val snackbar = SnackbarHostState()
 
-    override fun avatarEnabled(currentTab: TabNavRoute?): Boolean = false
-
     override fun navigateToUserProfile() {}
 
     override fun isDemo(): Boolean = false

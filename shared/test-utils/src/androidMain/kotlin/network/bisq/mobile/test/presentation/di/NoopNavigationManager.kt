@@ -25,6 +25,8 @@ class NoopNavigationManager : NavigationManager {
 
     override fun isPreviousRoute(destination: NavRoute): Boolean = false
 
+    override fun isInBackStack(destination: NavRoute): Boolean = false
+
     override fun showBackButton(): Boolean = false
 
     override fun navigate(

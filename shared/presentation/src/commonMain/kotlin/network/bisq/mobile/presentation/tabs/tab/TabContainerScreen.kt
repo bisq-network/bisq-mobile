@@ -22,6 +22,7 @@ import network.bisq.mobile.presentation.common.ui.components.layout.BisqStaticSc
 import network.bisq.mobile.presentation.common.ui.components.molecules.TopBar
 import network.bisq.mobile.presentation.common.ui.navigation.BottomNavigation
 import network.bisq.mobile.presentation.common.ui.navigation.NavRoute
+import network.bisq.mobile.presentation.common.ui.navigation.TabNavRoute
 import network.bisq.mobile.presentation.common.ui.navigation.graph.TabNavGraph
 import network.bisq.mobile.presentation.common.ui.navigation.manager.NavigationManager
 import network.bisq.mobile.presentation.common.ui.theme.BisqUIConstants
@@ -111,6 +112,7 @@ fun TabContainerScreen() {
                 backBehavior = {
                     presenter.onMainBackNavigation()
                 },
+                avatarEnabled = isTopBarAvatarEnabled(currentTab),
                 extraActions = { CommunityTopBarAction(presenter) },
             )
         },
@@ -155,3 +157,9 @@ fun TabContainerScreen() {
         )
     }
 }
+
+/**
+ * The More tab lists the user profile itself, so the avatar does not open it there. Every other tab
+ * keeps it enabled. Derived from the observed [currentTab], so the avatar follows tab changes.
+ */
+internal fun isTopBarAvatarEnabled(currentTab: TabNavRoute?): Boolean = currentTab != NavRoute.TabMiscItems

@@ -9,7 +9,6 @@ import network.bisq.mobile.data.utils.PlatformImage
 import network.bisq.mobile.presentation.common.ui.animation.AnimationSettings
 import network.bisq.mobile.presentation.common.ui.base.BasePresenter
 import network.bisq.mobile.presentation.common.ui.navigation.NavRoute
-import network.bisq.mobile.presentation.common.ui.navigation.TabNavRoute
 import network.bisq.mobile.presentation.main.MainPresenter
 
 open class TopBarPresenter(
@@ -29,12 +28,13 @@ open class TopBarPresenter(
     override val connectivityStatus: StateFlow<ConnectivityService.ConnectivityStatus>
         get() = connectivityService.status
 
-    override fun avatarEnabled(currentTab: TabNavRoute?): Boolean {
-        val hasTabMiscItemsRoute = currentTab == NavRoute.TabMiscItems
-        return isAtMainScreen() && !hasTabMiscItemsRoute
-    }
-
+    // The profile is reachable from the avatar on many screens: return to an open profile rather than
+    // stacking another one on top of the screens opened from it.
     override fun navigateToUserProfile() {
-        navigateTo(NavRoute.UserProfile)
+        if (navigationManager.isInBackStack(NavRoute.UserProfile)) {
+            navigateBackTo(NavRoute.UserProfile)
+        } else {
+            navigateTo(NavRoute.UserProfile) { it.launchSingleTop = true }
+        }
     }
 }

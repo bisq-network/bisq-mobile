@@ -2,11 +2,13 @@ package network.bisq.mobile.presentation.common.ui.components.molecules
 
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
 import network.bisq.mobile.data.service.settings.SettingsServiceFacade
 import network.bisq.mobile.domain.utils.DeviceInfoProvider
 import network.bisq.mobile.presentation.common.test_utils.MainPresenterTestFactory
 import network.bisq.mobile.presentation.common.ui.animation.AnimationSettings
+import network.bisq.mobile.presentation.common.ui.navigation.NavRoute
 import network.bisq.mobile.test.presentation.coroutines.PlatformPresentationKoinTestBase
 import kotlin.test.Test
 import kotlin.test.assertFalse
@@ -51,5 +53,25 @@ class TopBarPresenterTest : PlatformPresentationKoinTestBase() {
     fun `showAnimation is forced off on a low-spec locked device`() {
         // User setting is ON but the node-side device lock forces the avatar animation off.
         assertFalse(presenter(animationSettings(userSetting = true, applyDeviceLock = true, ramBytes = lowSpecRam)).showAnimation.value)
+    }
+
+    @Test
+    fun `navigateToUserProfile opens the profile when it is not in the back stack`() {
+        every { navigationManager.isInBackStack(NavRoute.UserProfile) } returns false
+
+        presenter(animationSettings(userSetting = true, applyDeviceLock = false, ramBytes = lowSpecRam)).navigateToUserProfile()
+
+        verify(exactly = 1) { navigationManager.navigate(NavRoute.UserProfile, any(), any()) }
+        verify(exactly = 0) { navigationManager.navigateBackTo(any(), any(), any()) }
+    }
+
+    @Test
+    fun `navigateToUserProfile returns to the open profile instead of stacking another`() {
+        every { navigationManager.isInBackStack(NavRoute.UserProfile) } returns true
+
+        presenter(animationSettings(userSetting = true, applyDeviceLock = false, ramBytes = lowSpecRam)).navigateToUserProfile()
+
+        verify(exactly = 1) { navigationManager.navigateBackTo(NavRoute.UserProfile, false, any()) }
+        verify(exactly = 0) { navigationManager.navigate(NavRoute.UserProfile, any(), any()) }
     }
 }
