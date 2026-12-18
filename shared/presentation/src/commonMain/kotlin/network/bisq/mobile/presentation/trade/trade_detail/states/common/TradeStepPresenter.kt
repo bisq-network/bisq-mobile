@@ -16,9 +16,10 @@ import network.bisq.mobile.presentation.common.ui.base.BasePresenter
 import network.bisq.mobile.presentation.main.MainPresenter
 
 /**
- * Base of every trade step presenter: one rule for which trade a step shows and acts on, the open trade
- * of the [tradeId] the step was built for. A step never reads another trade or the shared selection, so
- * a second trade opening, or the selection moving on, cannot reach a step already on screen.
+ * Base of every trade step presenter, and of the trade screen's other parts that show one trade (the
+ * header, the interrupted pane): one rule for which trade a step shows and acts on, the open trade of the
+ * [tradeId] the step was built for. A step never reads another trade or the shared selection, so a second
+ * trade opening, or the selection moving on, cannot reach a step already on screen.
  *
  * [trade] starts from the open trades when the presenter is built, so the first frame already shows it,
  * and follows new models of the same trade while the view is attached. Once the trade leaves the open

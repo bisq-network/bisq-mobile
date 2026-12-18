@@ -220,8 +220,8 @@ val presentationModule =
         // Trade history dependencies
         factory { GetPaginatedClosedTradesUseCase(get()) }
         factory { ClosedTradeListPresenter(get(), get(), get(), get()) }
-        factory { TradeDetailsHeaderPresenter(get(), get(), get(), get(), get()) }
-        factory { InterruptedTradePresenter(get(), get(), get(), get(), get()) }
+        factory { params -> TradeDetailsHeaderPresenter(get(), get(), get(), get(), get(), params.get()) }
+        factory { params -> InterruptedTradePresenter(get(), get(), get(), get(), get(), params.get()) }
         factory { params ->
             val tradeId: String = params.get()
             TradeFlowPresenter(get(), get(), tradeId, get { parametersOf(tradeId) })

@@ -6,6 +6,7 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.advanceUntilIdle
 import network.bisq.mobile.data.replicated.offer.DirectionEnum
 import network.bisq.mobile.data.replicated.presentation.open_trades.TradeItemPresentationModel
@@ -63,6 +64,17 @@ class TradeDetailsHeaderPresenterTest : PresentationKoinTestBase() {
         }
     }
 
+    // The id of the trade the screen was opened for; the presenter is built for it.
+    private var tradeIdOnScreen = "none"
+
+    /** The screen shows the trade in [selected], which is open; later changes to [selected] only move the selection. */
+    private fun givenTradeOnScreen(selected: StateFlow<TradeItemPresentationModel?>) {
+        every { tradesServiceFacade.selectedTrade } returns selected
+        val trade = selected.value
+        every { tradesServiceFacade.openTradeItems } returns MutableStateFlow(listOfNotNull(trade))
+        tradeIdOnScreen = trade?.tradeId ?: "none"
+    }
+
     private fun createPresenter(settingsRepository: SettingsRepositoryMock = SettingsRepositoryMock()): TradeDetailsHeaderPresenter =
         TradeDetailsHeaderPresenter(
             mainPresenter,
@@ -70,13 +82,14 @@ class TradeDetailsHeaderPresenterTest : PresentationKoinTestBase() {
             mediationServiceFacade,
             userProfileServiceFacade,
             settingsRepository,
+            tradeIdOnScreen,
         )
 
     @Test
     fun `when view attached for seller then direction is sell`() =
         runTest {
             val harness = createTradeDetailsHeaderTestHarness(isSeller = true)
-            every { tradesServiceFacade.selectedTrade } returns harness.selectedTrade
+            givenTradeOnScreen(harness.selectedTrade)
 
             val presenter = createPresenter()
             presenter.onViewAttached()
@@ -89,7 +102,7 @@ class TradeDetailsHeaderPresenterTest : PresentationKoinTestBase() {
     fun `isAnalyticsEnabled mirrors the persisted opt-in and gates the interrupt-reason chips`() =
         runTest {
             val harness = createTradeDetailsHeaderTestHarness(isSeller = false)
-            every { tradesServiceFacade.selectedTrade } returns harness.selectedTrade
+            givenTradeOnScreen(harness.selectedTrade)
             val settingsRepository = SettingsRepositoryMock()
 
             val presenter = createPresenter(settingsRepository)
@@ -112,7 +125,7 @@ class TradeDetailsHeaderPresenterTest : PresentationKoinTestBase() {
     fun `when view attached for buyer then direction is buy`() =
         runTest {
             val harness = createTradeDetailsHeaderTestHarness(isSeller = false)
-            every { tradesServiceFacade.selectedTrade } returns harness.selectedTrade
+            givenTradeOnScreen(harness.selectedTrade)
 
             val presenter = createPresenter()
             presenter.onViewAttached()
@@ -125,7 +138,7 @@ class TradeDetailsHeaderPresenterTest : PresentationKoinTestBase() {
     fun `when mediation and payment data change then session state reflects them`() =
         runTest {
             val harness = createTradeDetailsHeaderTestHarness(isSeller = true)
-            every { tradesServiceFacade.selectedTrade } returns harness.selectedTrade
+            givenTradeOnScreen(harness.selectedTrade)
 
             val presenter = createPresenter()
             presenter.onViewAttached()
@@ -149,7 +162,7 @@ class TradeDetailsHeaderPresenterTest : PresentationKoinTestBase() {
     fun `when toggle header action then updates show details in session state`() =
         runTest {
             val harness = createTradeDetailsHeaderTestHarness(isSeller = true)
-            every { tradesServiceFacade.selectedTrade } returns harness.selectedTrade
+            givenTradeOnScreen(harness.selectedTrade)
 
             val presenter = createPresenter()
             presenter.onViewAttached()
@@ -166,7 +179,7 @@ class TradeDetailsHeaderPresenterTest : PresentationKoinTestBase() {
     fun `when open interruption and mediation confirmation actions then shows dialogs`() =
         runTest {
             val harness = createTradeDetailsHeaderTestHarness(isSeller = true)
-            every { tradesServiceFacade.selectedTrade } returns harness.selectedTrade
+            givenTradeOnScreen(harness.selectedTrade)
 
             val presenter = createPresenter()
             presenter.onViewAttached()
@@ -185,7 +198,7 @@ class TradeDetailsHeaderPresenterTest : PresentationKoinTestBase() {
     fun `when interrupt trade in reject state then calls reject trade`() =
         runTest {
             val harness = createTradeDetailsHeaderTestHarness(isSeller = true)
-            every { tradesServiceFacade.selectedTrade } returns harness.selectedTrade
+            givenTradeOnScreen(harness.selectedTrade)
             coEvery { tradesServiceFacade.rejectTrade("tid") } returns Result.success(Unit)
 
             val presenter = createPresenter()
@@ -202,7 +215,7 @@ class TradeDetailsHeaderPresenterTest : PresentationKoinTestBase() {
     fun `when interrupt trade in cancel state then calls cancel trade`() =
         runTest {
             val harness = createTradeDetailsHeaderTestHarness(isSeller = true)
-            every { tradesServiceFacade.selectedTrade } returns harness.selectedTrade
+            givenTradeOnScreen(harness.selectedTrade)
             coEvery { tradesServiceFacade.cancelTrade("tid") } returns Result.success(Unit)
 
             val presenter = createPresenter()
@@ -222,7 +235,7 @@ class TradeDetailsHeaderPresenterTest : PresentationKoinTestBase() {
     fun `when interrupt trade in reject state then forwards selected reason to reject trade`() =
         runTest {
             val harness = createTradeDetailsHeaderTestHarness(isSeller = true)
-            every { tradesServiceFacade.selectedTrade } returns harness.selectedTrade
+            givenTradeOnScreen(harness.selectedTrade)
             coEvery { tradesServiceFacade.rejectTrade("tid", any()) } returns Result.success(Unit)
 
             val presenter = createPresenter()
@@ -240,7 +253,7 @@ class TradeDetailsHeaderPresenterTest : PresentationKoinTestBase() {
     fun `when interrupt trade in cancel state then forwards selected reason to cancel trade`() =
         runTest {
             val harness = createTradeDetailsHeaderTestHarness(isSeller = true)
-            every { tradesServiceFacade.selectedTrade } returns harness.selectedTrade
+            givenTradeOnScreen(harness.selectedTrade)
             coEvery { tradesServiceFacade.cancelTrade("tid", any()) } returns Result.success(Unit)
 
             val presenter = createPresenter()
@@ -261,7 +274,7 @@ class TradeDetailsHeaderPresenterTest : PresentationKoinTestBase() {
     fun `interrupt trade targets the trade on screen when tapped, not the selection at resolution`() =
         runTest {
             val harness = createTradeDetailsHeaderTestHarness(isSeller = true)
-            every { tradesServiceFacade.selectedTrade } returns harness.selectedTrade
+            givenTradeOnScreen(harness.selectedTrade)
             coEvery { tradesServiceFacade.rejectTrade(any(), any()) } returns Result.success(Unit)
             val presenter = createPresenter()
             presenter.onViewAttached()
@@ -282,7 +295,7 @@ class TradeDetailsHeaderPresenterTest : PresentationKoinTestBase() {
     fun `interrupt trade targets the attached trade when the selection changed before the tap`() =
         runTest {
             val harness = createTradeDetailsHeaderTestHarness(isSeller = true)
-            every { tradesServiceFacade.selectedTrade } returns harness.selectedTrade
+            givenTradeOnScreen(harness.selectedTrade)
             coEvery { tradesServiceFacade.rejectTrade(any(), any()) } returns Result.success(Unit)
             val presenter = createPresenter()
             presenter.onViewAttached()
@@ -304,7 +317,7 @@ class TradeDetailsHeaderPresenterTest : PresentationKoinTestBase() {
         runTest {
             val harness = createTradeDetailsHeaderTestHarness(isSeller = true)
             val attachedModel = harness.selectedTrade.value!!
-            every { tradesServiceFacade.selectedTrade } returns harness.selectedTrade
+            givenTradeOnScreen(harness.selectedTrade)
             coEvery { mediationServiceFacade.reportToMediator(any()) } returns Result.success(Unit)
             val presenter = createPresenter()
             presenter.onViewAttached()
@@ -323,7 +336,7 @@ class TradeDetailsHeaderPresenterTest : PresentationKoinTestBase() {
     fun `interrupt trade sends nothing and asks again when the close type changed after the dialog was shown`() =
         runTest {
             val harness = createTradeDetailsHeaderTestHarness(isSeller = true)
-            every { tradesServiceFacade.selectedTrade } returns harness.selectedTrade
+            givenTradeOnScreen(harness.selectedTrade)
             val presenter = createPresenter()
             presenter.onViewAttached()
             advanceUntilIdle()
@@ -343,7 +356,7 @@ class TradeDetailsHeaderPresenterTest : PresentationKoinTestBase() {
     fun `when open mediation and mediator not available then sets no mediator error`() =
         runTest {
             val harness = createTradeDetailsHeaderTestHarness(isSeller = true)
-            every { tradesServiceFacade.selectedTrade } returns harness.selectedTrade
+            givenTradeOnScreen(harness.selectedTrade)
             coEvery { mediationServiceFacade.reportToMediator(any()) } returns
                 Result.failure(MediatorNotAvailableException())
 
@@ -364,7 +377,7 @@ class TradeDetailsHeaderPresenterTest : PresentationKoinTestBase() {
     fun `when open mediation fails then sets mediation failed error`() =
         runTest {
             val harness = createTradeDetailsHeaderTestHarness(isSeller = true)
-            every { tradesServiceFacade.selectedTrade } returns harness.selectedTrade
+            givenTradeOnScreen(harness.selectedTrade)
             coEvery { mediationServiceFacade.reportToMediator(any()) } returns
                 Result.failure(RuntimeException("x"))
 
@@ -382,13 +395,12 @@ class TradeDetailsHeaderPresenterTest : PresentationKoinTestBase() {
         }
 
     @Test
-    fun `when open mediation with null selected trade then sets mediation failed error`() =
+    fun `when open mediation while its trade is not open then sets mediation failed error`() =
         runTest {
             val selected = MutableStateFlow<TradeItemPresentationModel?>(null)
-            every { tradesServiceFacade.selectedTrade } returns selected
+            givenTradeOnScreen(selected)
 
             val presenter = createPresenter()
-            // Avoid require(selected != null) — only exercise onOpenMediation without attach
             presenter.onAction(TradeDetailsHeaderUiAction.ConfirmOpenMediation)
 
             assertEquals(
@@ -401,7 +413,7 @@ class TradeDetailsHeaderPresenterTest : PresentationKoinTestBase() {
     fun `when trade completed date is set then session state shows formatted trade duration`() =
         runTest {
             val harness = createTradeDetailsHeaderTestHarness(isSeller = true)
-            every { tradesServiceFacade.selectedTrade } returns harness.selectedTrade
+            givenTradeOnScreen(harness.selectedTrade)
 
             val presenter = createPresenter()
             presenter.onViewAttached()
@@ -423,7 +435,7 @@ class TradeDetailsHeaderPresenterTest : PresentationKoinTestBase() {
             val harness = createTradeDetailsHeaderTestHarness(isSeller = true)
             harness.paymentProofFlow.value = "proof-A"
             harness.tradeCompletedDateFlow.value = 1_000_000L + 90_000L
-            every { tradesServiceFacade.selectedTrade } returns harness.selectedTrade
+            givenTradeOnScreen(harness.selectedTrade)
             val presenter = createPresenter()
             presenter.onViewAttached()
             advanceUntilIdle()
@@ -452,7 +464,7 @@ class TradeDetailsHeaderPresenterTest : PresentationKoinTestBase() {
     fun `when view unattaching then resets presenter state`() =
         runTest {
             val harness = createTradeDetailsHeaderTestHarness(isSeller = true)
-            every { tradesServiceFacade.selectedTrade } returns harness.selectedTrade
+            givenTradeOnScreen(harness.selectedTrade)
             coEvery { mediationServiceFacade.reportToMediator(any()) } returns
                 Result.failure(RuntimeException("x"))
 

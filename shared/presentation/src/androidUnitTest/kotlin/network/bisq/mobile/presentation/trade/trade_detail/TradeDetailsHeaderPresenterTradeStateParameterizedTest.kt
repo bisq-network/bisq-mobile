@@ -4,7 +4,9 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.advanceUntilIdle
+import network.bisq.mobile.data.replicated.presentation.open_trades.TradeItemPresentationModel
 import network.bisq.mobile.data.replicated.trade.bisq_easy.protocol.BisqEasyTradeStateEnum
 import network.bisq.mobile.data.service.mediation.MediationServiceFacade
 import network.bisq.mobile.data.service.trades.TradesServiceFacade
@@ -70,6 +72,17 @@ class TradeDetailsHeaderPresenterTradeStateParameterizedTest(
         }
     }
 
+    // The id of the trade the screen was opened for; the presenter is built for it.
+    private var tradeIdOnScreen = "none"
+
+    /** The screen shows the trade in [selected], which is open; later changes to [selected] only move the selection. */
+    private fun givenTradeOnScreen(selected: StateFlow<TradeItemPresentationModel?>) {
+        every { tradesServiceFacade.selectedTrade } returns selected
+        val trade = selected.value
+        every { tradesServiceFacade.openTradeItems } returns MutableStateFlow(listOfNotNull(trade))
+        tradeIdOnScreen = trade?.tradeId ?: "none"
+    }
+
     private fun createPresenter(): TradeDetailsHeaderPresenter =
         TradeDetailsHeaderPresenter(
             mainPresenter,
@@ -77,6 +90,7 @@ class TradeDetailsHeaderPresenterTradeStateParameterizedTest(
             mediationServiceFacade,
             userProfileServiceFacade,
             SettingsRepositoryMock(),
+            tradeIdOnScreen,
         )
 
     @Test
@@ -84,7 +98,7 @@ class TradeDetailsHeaderPresenterTradeStateParameterizedTest(
         runTest {
             val harness = createTradeDetailsHeaderTestHarness(isSeller = true)
             harness.tradeStateFlow.value = expectation.state
-            every { tradesServiceFacade.selectedTrade } returns harness.selectedTrade
+            givenTradeOnScreen(harness.selectedTrade)
 
             val presenter = createPresenter()
             presenter.onViewAttached()

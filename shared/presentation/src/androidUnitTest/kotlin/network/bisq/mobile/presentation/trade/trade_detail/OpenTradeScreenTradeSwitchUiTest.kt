@@ -96,13 +96,14 @@ class OpenTradeScreenTradeSwitchUiTest : PresentationKoinComposeTestBase() {
                         TradeFlowPresenter(mainPresenter, tradesServiceFacade, tradeId, tradeStatesProvider(tradeId)),
                     ).also { openTradePresenter = it }
                 }
-                factory {
+                factory { params ->
                     TradeDetailsHeaderPresenter(
                         mainPresenter,
                         tradesServiceFacade,
                         mockk<MediationServiceFacade>(relaxed = true),
                         userProfileServiceFacade,
                         SettingsRepositoryMock(),
+                        params.get(),
                     ).also { headerPresenter = it }
                 }
             },
