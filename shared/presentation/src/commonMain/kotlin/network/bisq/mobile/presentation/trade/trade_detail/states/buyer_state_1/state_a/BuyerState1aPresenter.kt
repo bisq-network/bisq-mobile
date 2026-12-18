@@ -173,7 +173,12 @@ class BuyerState1aPresenter(
         // Not before the step is set up for its trade: the amount check needs the trade's amount.
         if (tradeAmountInSatoshi == null) return
 
-        runTradeAction(_isSendBitcoinPaymentDataEnabled, "sendBitcoinPaymentData") { tradeId ->
+        runTradeAction(
+            _isSendBitcoinPaymentDataEnabled,
+            "sendBitcoinPaymentData",
+            // Our check mirrors bisq2's; if they ever differ, the node's rejection still gets the same warning.
+            onFailure = { exception -> if (isOtherAmountRejection(exception)) showOtherAmountWarning() else handleError(exception) },
+        ) { tradeId ->
             _uiState.update { it.copy(showInvalidAddressDialog = false) }
             tradesServiceFacade
                 .buyerSendBitcoinPaymentData(tradeId, paymentData)
@@ -185,9 +190,6 @@ class BuyerState1aPresenter(
                             if (it is CancellationException) throw it
                             log.w("Failed to clear payout-address prefill", it)
                         }
-                }.onFailure { exception ->
-                    // Our check mirrors bisq2's; if they ever differ, the node's rejection still gets the same warning.
-                    if (isOtherAmountRejection(exception)) showOtherAmountWarning() else handleError(exception)
                 }
         }
     }

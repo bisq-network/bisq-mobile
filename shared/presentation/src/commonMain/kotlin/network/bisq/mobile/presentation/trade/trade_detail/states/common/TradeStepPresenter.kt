@@ -63,15 +63,23 @@ abstract class TradeStepPresenter(
      * cancellation turns [guard] back on so the user can retry. A thrown exception counts as a failure: it
      * must not escape to the scope's handler, which would only log it.
      *
+     * Every failure reaches [onFailure], which by default tells the user the action did not go through: a
+     * trade action that fails silently leaves the user believing the trade moved on. A cancellation is not
+     * a failure and shows nothing.
+     *
      * @return null when [guard] rejects the call because the action is already running, else its [Job].
      */
     protected fun runTradeAction(
         guard: MutableStateFlow<Boolean>,
         actionName: String,
+        onFailure: (Throwable) -> Unit = { handleError(it) },
         action: suspend (tradeId: String) -> Result<Unit>,
     ): Job? =
         guardedSuspendAction(guard, actionName, reEnableGuardOnComplete = false) {
-            resultCatching { action(tradeId).getOrThrow() }.onFailure { guard.value = true }
+            resultCatching { action(tradeId).getOrThrow() }.onFailure {
+                guard.value = true
+                onFailure(it)
+            }
         }?.also { job ->
             job.invokeOnCompletion { cause -> if (cause != null) guard.value = true }
         }

@@ -4,12 +4,14 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceUntilIdle
 import network.bisq.mobile.data.replicated.presentation.open_trades.TradeItemPresentationModel
 import network.bisq.mobile.data.service.trades.TradesServiceFacade
+import network.bisq.mobile.presentation.common.ui.components.organisms.SnackbarType
 import network.bisq.mobile.presentation.main.MainPresenter
 import network.bisq.mobile.test.presentation.coroutines.PresentationKoinTestBase
 import kotlin.test.Test
@@ -49,7 +51,7 @@ class SellerState3aPresenterTest : PresentationKoinTestBase() {
         }
 
     @Test
-    fun `confirm send failure re-enables confirm guard`() =
+    fun `confirm send failure is shown and re-enables confirm guard`() =
         runTest {
             val presenter = SellerState3aPresenter(mainPresenter, tradesServiceFacade, "trade-1")
             presenter.onViewAttached()
@@ -61,6 +63,7 @@ class SellerState3aPresenterTest : PresentationKoinTestBase() {
             advanceUntilIdle()
 
             assertTrue(presenter.isConfirmSendEnabled.value)
+            verify(exactly = 1) { globalUiManager.showSnackbar(any(), SnackbarType.ERROR, any(), any()) }
         }
 
     @Test

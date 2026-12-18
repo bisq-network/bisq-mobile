@@ -648,7 +648,7 @@ class BuyerState2aPresenterTest : PresentationKoinTestBase() {
         }
 
     @Test
-    fun `confirm fiat sent failure re-enables confirm`() =
+    fun `confirm fiat sent failure is shown and re-enables confirm`() =
         runTest {
             val presenter = givenTrade()
             coEvery { tradesServiceFacade.buyerConfirmFiatSent("trade-1") } returns
@@ -660,6 +660,22 @@ class BuyerState2aPresenterTest : PresentationKoinTestBase() {
             advanceUntilIdle()
 
             assertTrue(presenter.uiState.value.isConfirmFiatSentEnabled)
+            verify(exactly = 1) { globalUiManager.showSnackbar(any(), SnackbarType.ERROR, any(), any()) }
+        }
+
+    @Test
+    fun `confirm fiat sent that throws is shown and re-enables confirm`() =
+        runTest {
+            val presenter = givenTrade()
+            coEvery { tradesServiceFacade.buyerConfirmFiatSent("trade-1") } throws IllegalStateException("boom")
+            presenter.onViewAttached()
+            advanceUntilIdle()
+
+            presenter.onAction(BuyerState2aUiAction.OnConfirmFiatSent)
+            advanceUntilIdle()
+
+            assertTrue(presenter.uiState.value.isConfirmFiatSentEnabled)
+            verify(exactly = 1) { globalUiManager.showSnackbar(any(), SnackbarType.ERROR, any(), any()) }
         }
 
     private companion object {

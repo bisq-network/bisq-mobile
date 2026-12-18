@@ -2,6 +2,7 @@ package network.bisq.mobile.presentation.trade.trade_detail.states.common
 
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
@@ -9,6 +10,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceUntilIdle
 import network.bisq.mobile.data.replicated.presentation.open_trades.TradeItemPresentationModel
 import network.bisq.mobile.data.service.trades.TradesServiceFacade
+import network.bisq.mobile.i18n.i18n
+import network.bisq.mobile.presentation.common.ui.components.organisms.SnackbarType
 import network.bisq.mobile.presentation.main.MainPresenter
 import network.bisq.mobile.test.presentation.coroutines.PresentationKoinTestBase
 import kotlin.test.Test
@@ -37,7 +40,12 @@ class TradeStepPresenterTest : PresentationKoinTestBase() {
         val shownTrade: TradeItemPresentationModel? get() = trade.value
         val isActionEnabled = MutableStateFlow(true)
 
-        fun act(action: suspend (String) -> Result<Unit>): Job? = runTradeAction(isActionEnabled, "act", action)
+        fun act(action: suspend (String) -> Result<Unit>): Job? = runTradeAction(isActionEnabled, "act", action = action)
+
+        fun act(
+            onFailure: (Throwable) -> Unit,
+            action: suspend (String) -> Result<Unit>,
+        ): Job? = runTradeAction(isActionEnabled, "act", onFailure, action)
 
         fun onTradeAvailable(block: (TradeItemPresentationModel) -> Unit) = whenTradeAvailable(block)
     }
@@ -180,6 +188,57 @@ class TradeStepPresenterTest : PresentationKoinTestBase() {
             advanceUntilIdle()
 
             assertTrue(presenter.isActionEnabled.value)
+        }
+
+    @Test
+    fun `runTradeAction shows a failure to the user`() =
+        runTest {
+            val presenter = createPresenter()
+
+            presenter.act { Result.failure(RuntimeException("network error")) }
+            advanceUntilIdle()
+
+            verify(exactly = 1) { globalUiManager.showSnackbar("mobile.error.generic".i18n(), SnackbarType.ERROR, any(), any()) }
+        }
+
+    @Test
+    fun `runTradeAction shows a thrown exception to the user`() =
+        runTest {
+            val presenter = createPresenter()
+
+            presenter.act { throw IllegalStateException("boom") }
+            advanceUntilIdle()
+
+            verify(exactly = 1) { globalUiManager.showSnackbar("mobile.error.generic".i18n(), SnackbarType.ERROR, any(), any()) }
+        }
+
+    @Test
+    fun `runTradeAction hands a failure to the step's own handler instead`() =
+        runTest {
+            val presenter = createPresenter()
+            val failure = RuntimeException("rejected")
+            val handled = mutableListOf<Throwable>()
+
+            presenter.act(onFailure = { handled.add(it) }) { Result.failure(failure) }
+            advanceUntilIdle()
+
+            assertEquals(listOf<Throwable>(failure), handled)
+            assertTrue(presenter.isActionEnabled.value)
+            verify(exactly = 0) { globalUiManager.showSnackbar(any(), any(), any(), any()) }
+        }
+
+    @Test
+    fun `runTradeAction shows nothing after a success or a cancellation`() =
+        runTest {
+            val presenter = createPresenter()
+            presenter.act { Result.success(Unit) }
+            advanceUntilIdle()
+            presenter.isActionEnabled.value = true
+
+            presenter.act { awaitCancellation() }?.cancel()
+            advanceUntilIdle()
+
+            verify(exactly = 0) { globalUiManager.showSnackbar(any(), any(), any(), any()) }
         }
 
     @Test

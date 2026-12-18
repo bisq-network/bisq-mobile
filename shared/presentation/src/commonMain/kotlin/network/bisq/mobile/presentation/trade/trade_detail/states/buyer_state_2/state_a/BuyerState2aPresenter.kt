@@ -26,6 +26,7 @@ import network.bisq.mobile.data.replicated.presentation.open_trades.TradeItemPre
 import network.bisq.mobile.data.service.trades.TradesServiceFacade
 import network.bisq.mobile.data.service.user_profile.UserProfileServiceFacade
 import network.bisq.mobile.domain.utils.redactedSummary
+import network.bisq.mobile.domain.utils.resultCatching
 import network.bisq.mobile.presentation.main.MainPresenter
 import network.bisq.mobile.presentation.trade.trade_detail.states.common.TradeStepPresenter
 
@@ -186,9 +187,10 @@ class BuyerState2aPresenter(
             if (isAccountDataClean(tradeId, accountData)) {
                 // NonCancellable: a detach mid-request must still record the confirm before the guard reopens.
                 withContext(NonCancellable) {
-                    tradesServiceFacade
-                        .buyerConfirmFiatSent(tradeId)
+                    // A thrown exception counts as a failure: the scope's handler would only log it.
+                    resultCatching { tradesServiceFacade.buyerConfirmFiatSent(tradeId).getOrThrow() }
                         .onSuccess { confirmedTradeId.value = tradeId }
+                        .onFailure { handleError(it) }
                 }
             } else {
                 // The restarted check shows the warning if banned, or retries until it answers.

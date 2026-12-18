@@ -80,12 +80,7 @@ class SellerState3aPresenter(
         }
         runTradeAction(_isConfirmSendEnabled, "confirmSend") { tradeId ->
             setShowInvalidAddressDialog(false)
-            tradesServiceFacade
-                .sellerConfirmBtcSent(tradeId, _uiState.value.paymentProof)
-                .onFailure { exception ->
-                    // TODO: Display error to user (e.g., via snackbar or error dialog) ?
-                    log.e(exception) { "Failed to confirm BTC sent" }
-                }
+            tradesServiceFacade.sellerConfirmBtcSent(tradeId, _uiState.value.paymentProof)
         }
     }
 }
