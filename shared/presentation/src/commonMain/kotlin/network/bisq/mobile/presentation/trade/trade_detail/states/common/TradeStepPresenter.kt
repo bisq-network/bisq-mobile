@@ -1,6 +1,7 @@
 package network.bisq.mobile.presentation.trade.trade_detail.states.common
 
 import androidx.annotation.CallSuper
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -9,6 +10,7 @@ import kotlinx.coroutines.launch
 import network.bisq.mobile.data.replicated.presentation.open_trades.TradeItemPresentationModel
 import network.bisq.mobile.data.service.trades.TradesServiceFacade
 import network.bisq.mobile.data.service.trades.observeOpenTrade
+import network.bisq.mobile.domain.utils.resultCatching
 import network.bisq.mobile.presentation.common.ui.base.BasePresenter
 import network.bisq.mobile.presentation.main.MainPresenter
 
@@ -38,4 +40,23 @@ abstract class TradeStepPresenter(
             tradesServiceFacade.observeOpenTrade(tradeId).filterNotNull().collect { _trade.value = it }
         }
     }
+
+    /**
+     * Runs a trade action on this step's [tradeId] behind [guard]. A success keeps [guard] off: the trade
+     * moves on to its next step, and the button must not be tapped again meanwhile. A failure or a
+     * cancellation turns [guard] back on so the user can retry. A thrown exception counts as a failure: it
+     * must not escape to the scope's handler, which would only log it.
+     *
+     * @return null when [guard] rejects the call because the action is already running, else its [Job].
+     */
+    protected fun runTradeAction(
+        guard: MutableStateFlow<Boolean>,
+        actionName: String,
+        action: suspend (tradeId: String) -> Result<Unit>,
+    ): Job? =
+        guardedSuspendAction(guard, actionName, reEnableGuardOnComplete = false) {
+            resultCatching { action(tradeId).getOrThrow() }.onFailure { guard.value = true }
+        }?.also { job ->
+            job.invokeOnCompletion { cause -> if (cause != null) guard.value = true }
+        }
 }

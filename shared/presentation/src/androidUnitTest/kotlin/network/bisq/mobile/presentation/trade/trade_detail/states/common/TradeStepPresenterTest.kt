@@ -3,6 +3,8 @@ package network.bisq.mobile.presentation.trade.trade_detail.states.common
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceUntilIdle
 import network.bisq.mobile.data.replicated.presentation.open_trades.TradeItemPresentationModel
@@ -10,12 +12,15 @@ import network.bisq.mobile.data.service.trades.TradesServiceFacade
 import network.bisq.mobile.presentation.main.MainPresenter
 import network.bisq.mobile.test.presentation.coroutines.PresentationKoinTestBase
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 /**
  * The one rule every trade step follows for its trade: the open trade of the id it was built for, never
- * another trade and never the shared selection.
+ * another trade and never the shared selection. Its actions run on that same id, behind one guard rule.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class TradeStepPresenterTest : PresentationKoinTestBase() {
@@ -30,6 +35,9 @@ class TradeStepPresenterTest : PresentationKoinTestBase() {
         tradeId: String,
     ) : TradeStepPresenter(mainPresenter, tradesServiceFacade, tradeId) {
         val shownTrade: TradeItemPresentationModel? get() = trade.value
+        val isActionEnabled = MutableStateFlow(true)
+
+        fun act(action: suspend (String) -> Result<Unit>): Job? = runTradeAction(isActionEnabled, "act", action)
     }
 
     private fun createPresenter(): TestStepPresenter {
@@ -113,6 +121,102 @@ class TradeStepPresenterTest : PresentationKoinTestBase() {
 
             assertSame(tradeA, presenter.shownTrade)
             presenter.onViewUnattaching()
+        }
+
+    @Test
+    fun `runTradeAction acts on the step's own trade even after another trade is selected`() =
+        runTest {
+            val tradeA = trade("trade-a")
+            openTradeItems.value = listOf(tradeA)
+            val presenter = createPresenter()
+            presenter.onViewAttached()
+            advanceUntilIdle()
+            val tradeB = trade("trade-b")
+            openTradeItems.value = listOf(tradeA, tradeB)
+            selectedTrade.value = tradeB
+            advanceUntilIdle()
+
+            val targets = mutableListOf<String>()
+            presenter.act { id ->
+                targets.add(id)
+                Result.success(Unit)
+            }
+            advanceUntilIdle()
+
+            assertEquals(listOf("trade-a"), targets)
+            presenter.onViewUnattaching()
+        }
+
+    @Test
+    fun `runTradeAction keeps the action disabled after it succeeds`() =
+        runTest {
+            val presenter = createPresenter()
+
+            presenter.act { Result.success(Unit) }
+            advanceUntilIdle()
+
+            assertFalse(presenter.isActionEnabled.value)
+        }
+
+    @Test
+    fun `runTradeAction enables the action again after it fails`() =
+        runTest {
+            val presenter = createPresenter()
+
+            presenter.act { Result.failure(IllegalStateException("rejected")) }
+            advanceUntilIdle()
+
+            assertTrue(presenter.isActionEnabled.value)
+        }
+
+    @Test
+    fun `runTradeAction treats a thrown exception as a failure and enables the action again`() =
+        runTest {
+            val presenter = createPresenter()
+
+            presenter.act { throw IllegalStateException("boom") }
+            advanceUntilIdle()
+
+            assertTrue(presenter.isActionEnabled.value)
+        }
+
+    @Test
+    fun `runTradeAction enables the action again when it is cancelled`() =
+        runTest {
+            val presenter = createPresenter()
+
+            val job =
+                presenter.act {
+                    awaitCancellation()
+                }
+            advanceUntilIdle()
+            assertFalse(presenter.isActionEnabled.value)
+
+            job?.cancel()
+            advanceUntilIdle()
+
+            assertTrue(presenter.isActionEnabled.value)
+        }
+
+    @Test
+    fun `runTradeAction ignores a second tap while the first is running`() =
+        runTest {
+            val presenter = createPresenter()
+            var calls = 0
+
+            presenter.act {
+                calls++
+                awaitCancellation()
+            }
+            val second =
+                presenter.act {
+                    calls++
+                    Result.success(Unit)
+                }
+            advanceUntilIdle()
+
+            assertNull(second)
+            assertEquals(1, calls)
         }
 
     private fun trade(id: String): TradeItemPresentationModel = mockk(relaxed = true) { every { tradeId } returns id }
