@@ -1,9 +1,12 @@
 package network.bisq.mobile.data.service.trades
 
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import network.bisq.mobile.data.replicated.common.monetary.MonetaryVO
 import network.bisq.mobile.data.replicated.offer.bisq_easy.BisqEasyOfferVO
 import network.bisq.mobile.data.replicated.presentation.open_trades.TradeItemPresentationModel
@@ -134,6 +137,20 @@ suspend fun TradesServiceFacade.awaitOpenTrade(tradeId: String): TradeItemPresen
         items.find { it.tradeId == tradeId } to (synced || failed)
     }.first { (found, settled) -> found != null || settled }
         .first
+
+/**
+ * The open trade [tradeId] as the open trades change: the trade while it is open, null while it is not,
+ * including once it has closed. Changes to other trades do not emit, so a trade screen following its
+ * route trade only reacts to its own.
+ *
+ * Read-only, like [awaitOpenTrade]: it never touches [TradesServiceFacade.selectedTrade]. It does not
+ * wait for the open trades to sync either; resolve the trade with [awaitOpenTrade] first when an empty
+ * list must not read as absent.
+ */
+fun TradesServiceFacade.observeOpenTrade(tradeId: String): Flow<TradeItemPresentationModel?> =
+    openTradeItems
+        .map { items -> items.find { it.tradeId == tradeId } }
+        .distinctUntilChanged()
 
 /**
  * [awaitOpenTrade], then selects the trade once it resolved. Selecting only at the end matters: two
