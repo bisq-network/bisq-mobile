@@ -7,16 +7,18 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import network.bisq.mobile.data.replicated.chat.ChatMessageTypeEnum
 import network.bisq.mobile.data.replicated.chat.bisq_easy.open_trades.BisqEasyOpenTradeChannel
+import network.bisq.mobile.data.replicated.presentation.open_trades.TradeItemPresentationModel
 import network.bisq.mobile.data.service.trades.TradesServiceFacade
 import network.bisq.mobile.i18n.i18nEncode
-import network.bisq.mobile.presentation.common.ui.base.BasePresenter
 import network.bisq.mobile.presentation.main.MainPresenter
+import network.bisq.mobile.presentation.trade.trade_detail.states.common.TradeStepPresenter
 
 class SellerStateLightning3bPresenter(
     mainPresenter: MainPresenter,
-    private val tradesServiceFacade: TradesServiceFacade,
-) : BasePresenter(mainPresenter) {
-    private val _uiState = MutableStateFlow(SellerStateLightning3bUiState(trade = tradesServiceFacade.selectedTrade.value))
+    tradesServiceFacade: TradesServiceFacade,
+    tradeId: String,
+) : TradeStepPresenter(mainPresenter, tradesServiceFacade, tradeId) {
+    private val _uiState = MutableStateFlow(SellerStateLightning3bUiState(trade = trade.value))
     val uiState: StateFlow<SellerStateLightning3bUiState> = _uiState.asStateFlow()
 
     private val _isSkipWaitingEnabled = MutableStateFlow(true)
@@ -24,9 +26,12 @@ class SellerStateLightning3bPresenter(
 
     override fun onViewAttached() {
         super.onViewAttached()
-        val selectedTrade = tradesServiceFacade.selectedTrade.value!!
-        val bisqEasyOpenTradeChannelModel = selectedTrade.bisqEasyOpenTradeChannelModel
-        _uiState.update { it.copy(trade = selectedTrade) }
+        whenTradeAvailable(::observeTrade)
+    }
+
+    private fun observeTrade(trade: TradeItemPresentationModel) {
+        val bisqEasyOpenTradeChannelModel = trade.bisqEasyOpenTradeChannelModel
+        _uiState.update { it.copy(trade = trade) }
         val peersUserName = bisqEasyOpenTradeChannelModel.getPeer().userName
 
         presenterScope.launch {
@@ -61,15 +66,8 @@ class SellerStateLightning3bPresenter(
     }
 
     private fun skipWaiting() {
-        val tradeId = _uiState.value.trade?.tradeId ?: return
-        guardedSuspendAction(
-            _isSkipWaitingEnabled,
-            "skipWaiting",
-            reEnableGuardOnComplete = false,
-        ) {
-            tradesServiceFacade.btcConfirmed(tradeId).onFailure {
-                _isSkipWaitingEnabled.value = true
-            }
+        runTradeAction(_isSkipWaitingEnabled, "skipWaiting") { tradeId ->
+            tradesServiceFacade.btcConfirmed(tradeId)
         }
     }
 

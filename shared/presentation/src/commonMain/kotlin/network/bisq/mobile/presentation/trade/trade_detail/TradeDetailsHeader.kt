@@ -58,11 +58,10 @@ import network.bisq.mobile.presentation.common.ui.theme.BisqTheme
 import network.bisq.mobile.presentation.common.ui.theme.BisqUIConstants
 import network.bisq.mobile.presentation.common.ui.utils.ExcludeFromCoverage
 import network.bisq.mobile.presentation.common.ui.utils.RememberPresenterLifecycle
-import org.koin.compose.koinInject
 
 @ExcludeFromCoverage
 @Composable
-fun TradeDetailsHeader(presenter: TradeDetailsHeaderPresenter = koinInject()) {
+fun TradeDetailsHeader(presenter: TradeDetailsHeaderPresenter) {
     RememberPresenterLifecycle(presenter)
 
     val uiState by presenter.uiState.collectAsState()

@@ -39,6 +39,7 @@ class InterruptedTradePaneUiTest : PresentationKoinComposeTestBase() {
     private fun renderPane(showSupportChannel: Boolean) {
         setTestContent {
             InterruptedTradePane(
+                tradeId = "t-1",
                 showSupportChannel = showSupportChannel,
                 onOpenSupportChannel = onOpenSupportChannel,
             )

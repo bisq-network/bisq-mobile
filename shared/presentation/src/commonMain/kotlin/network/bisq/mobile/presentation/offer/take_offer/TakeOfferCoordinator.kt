@@ -585,7 +585,6 @@ class TakeOfferCoordinator(
             )
         if (result.isSuccess) {
             val tradeId = result.getOrThrow()
-            tradesServiceFacade.selectOpenTrade(tradeId)
             // Hand the wizard-collected payout address to the mid-trade address screen. Persisted
             // (not in-memory) because that screen can be reached after an app restart. Best-effort:
             // a failed write only costs the pre-fill, never the trade.

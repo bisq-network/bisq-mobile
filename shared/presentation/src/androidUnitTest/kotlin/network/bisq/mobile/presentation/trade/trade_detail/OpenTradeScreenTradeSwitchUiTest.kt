@@ -83,25 +83,27 @@ class OpenTradeScreenTradeSwitchUiTest : PresentationKoinComposeTestBase() {
         listOf(
             module {
                 single<ITopBarPresenter> { PreviewTopBarPresenter() }
-                // Factories, as in production: a screen rebuilt for another trade gets new presenters, and
-                // these fields follow the latest one.
-                factory {
+                // Factories taking the route's trade id, as in production: a screen rebuilt for another trade
+                // gets new presenters, and these fields follow the latest one.
+                factory { params ->
+                    val tradeId: String = params.get()
                     OpenTradePresenter(
                         mainPresenter,
                         mockk<TradeReadStateRepository>(relaxed = true),
                         tradesServiceFacade,
                         userProfileServiceFacade,
                         testCommunityHubService(enabled = setOf(CommunitySegment.DISCUSSIONS)),
-                        TradeFlowPresenter(mainPresenter, tradesServiceFacade, tradeStatesProvider()),
+                        TradeFlowPresenter(mainPresenter, tradesServiceFacade, tradeId, tradeStatesProvider(tradeId)),
                     ).also { openTradePresenter = it }
                 }
-                factory {
+                factory { params ->
                     TradeDetailsHeaderPresenter(
                         mainPresenter,
                         tradesServiceFacade,
                         mockk<MediationServiceFacade>(relaxed = true),
                         userProfileServiceFacade,
                         SettingsRepositoryMock(),
+                        params.get(),
                     ).also { headerPresenter = it }
                 }
             },
@@ -112,7 +114,11 @@ class OpenTradeScreenTradeSwitchUiTest : PresentationKoinComposeTestBase() {
         val cancelWarning = "bisqEasy.openTrades.cancelTrade.warning.buyer".i18n("bisqEasy.openTrades.cancelTrade.warning.part2".i18n())
         var routeTradeId by mutableStateOf(TRADE_A)
         setTestContent { OpenTradeScreen(routeTradeId) }
-        assertEquals(TRADE_A, tradesServiceFacade.selectedTrade.value?.tradeId)
+        assertEquals(
+            TRADE_A,
+            openTradePresenter.uiState.value.trade
+                ?.tradeId,
+        )
 
         // The user opens the cancel dialog on trade A.
         headerPresenter.onAction(TradeDetailsHeaderUiAction.OpenInterruptionConfirmationDialog)
@@ -122,7 +128,11 @@ class OpenTradeScreenTradeSwitchUiTest : PresentationKoinComposeTestBase() {
         // The screen switches to trade B while the dialog is open.
         routeTradeId = TRADE_B
         composeTestRule.waitForIdle()
-        assertEquals(TRADE_B, tradesServiceFacade.selectedTrade.value?.tradeId)
+        assertEquals(
+            TRADE_B,
+            openTradePresenter.uiState.value.trade
+                ?.tradeId,
+        )
 
         // The dialog was trade A's: it cannot be confirmed against trade B, and nothing was sent.
         composeTestRule.onNodeWithText(cancelWarning).assertDoesNotExist()
@@ -151,12 +161,12 @@ class OpenTradeScreenTradeSwitchUiTest : PresentationKoinComposeTestBase() {
     }
 
     /**
-     * Step presenters are stubs, except the display-only ones that follow the selected trade: these tests are about which trade the screen and its flow are bound to,
-     * not what a step renders. Each step stub shows the trade its pane is handed.
+     * Step presenters are stubs, except the display-only ones bound to the route's trade: these tests are about which trade the screen and its flow are bound to,
+     * not what a step renders.
      */
-    private fun tradeStatesProvider(): TradeStatesProvider {
-        val buyerState2b = TradeWaitingStepPresenter(mainPresenter, tradesServiceFacade)
-        val buyerState3a = TradeWaitingStepPresenter(mainPresenter, tradesServiceFacade)
+    private fun tradeStatesProvider(tradeId: String): TradeStatesProvider {
+        val buyerState2b = TradeWaitingStepPresenter(mainPresenter, tradesServiceFacade, tradeId)
+        val buyerState3a = TradeWaitingStepPresenter(mainPresenter, tradesServiceFacade, tradeId)
         val buyerState1a = mockk<BuyerState1aPresenter>(relaxed = true)
         every { buyerState1a.uiState } returns MutableStateFlow(BuyerState1aUiState())
         val sellerState3a = mockk<SellerState3aPresenter>(relaxed = true)
@@ -176,15 +186,9 @@ class OpenTradeScreenTradeSwitchUiTest : PresentationKoinComposeTestBase() {
     private class RecordingTradesServiceFacade(
         trades: List<TradeItemPresentationModel>,
     ) : FakeTradesServiceFacade() {
-        private val _selectedTrade = MutableStateFlow<TradeItemPresentationModel?>(null)
-        override val selectedTrade: StateFlow<TradeItemPresentationModel?> = _selectedTrade.asStateFlow()
         override val openTradeItems: StateFlow<List<TradeItemPresentationModel>> = MutableStateFlow(trades)
 
         val cancelledTradeIds = mutableListOf<String>()
-
-        override fun selectOpenTrade(tradeId: String) {
-            _selectedTrade.value = openTradeItems.value.find { it.tradeId == tradeId }
-        }
 
         override suspend fun cancelTrade(
             tradeId: String,
@@ -205,7 +209,7 @@ class OpenTradeScreenTradeSwitchUiTest : PresentationKoinComposeTestBase() {
         ): TradeItemPresentationModel {
             val harness = createTradeDetailsHeaderTestHarness(isSeller = false)
             harness.tradeStateFlow.value = state
-            val trade = harness.selectedTrade.value!!
+            val trade = harness.trade
             every { trade.tradeId } returns tradeId
             every { trade.shortTradeId } returns tradeId
             return trade

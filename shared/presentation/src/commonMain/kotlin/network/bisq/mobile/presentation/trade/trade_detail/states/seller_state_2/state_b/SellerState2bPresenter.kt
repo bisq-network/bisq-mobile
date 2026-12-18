@@ -6,14 +6,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import network.bisq.mobile.data.service.trades.TradesServiceFacade
-import network.bisq.mobile.presentation.common.ui.base.BasePresenter
 import network.bisq.mobile.presentation.main.MainPresenter
+import network.bisq.mobile.presentation.trade.trade_detail.states.common.TradeStepPresenter
 
 class SellerState2bPresenter(
     mainPresenter: MainPresenter,
-    private val tradesServiceFacade: TradesServiceFacade,
-) : BasePresenter(mainPresenter) {
-    private val _uiState = MutableStateFlow(SellerState2bUiState(trade = tradesServiceFacade.selectedTrade.value))
+    tradesServiceFacade: TradesServiceFacade,
+    tradeId: String,
+) : TradeStepPresenter(mainPresenter, tradesServiceFacade, tradeId) {
+    private val _uiState = MutableStateFlow(SellerState2bUiState(trade = trade.value))
     val uiState: StateFlow<SellerState2bUiState> = _uiState.asStateFlow()
 
     private val _isConfirmFiatReceiptEnabled = MutableStateFlow(true)
@@ -22,7 +23,7 @@ class SellerState2bPresenter(
     override fun onViewAttached() {
         super.onViewAttached()
         presenterScope.launch {
-            tradesServiceFacade.selectedTrade.collect { trade -> _uiState.update { it.copy(trade = trade) } }
+            trade.collect { trade -> _uiState.update { it.copy(trade = trade) } }
         }
     }
 
@@ -33,15 +34,8 @@ class SellerState2bPresenter(
     }
 
     private fun onConfirmFiatReceipt() {
-        val tradeId = _uiState.value.trade?.tradeId ?: return
-        guardedSuspendAction(
-            _isConfirmFiatReceiptEnabled,
-            "onConfirmFiatReceipt",
-            reEnableGuardOnComplete = false,
-        ) {
-            tradesServiceFacade.sellerConfirmFiatReceipt(tradeId).onFailure {
-                _isConfirmFiatReceiptEnabled.value = true
-            }
+        runTradeAction(_isConfirmFiatReceiptEnabled, "onConfirmFiatReceipt") { tradeId ->
+            tradesServiceFacade.sellerConfirmFiatReceipt(tradeId)
         }
     }
 }

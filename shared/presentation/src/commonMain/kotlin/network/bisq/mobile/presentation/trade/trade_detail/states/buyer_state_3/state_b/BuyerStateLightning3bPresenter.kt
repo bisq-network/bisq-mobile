@@ -6,15 +6,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import network.bisq.mobile.data.service.trades.TradesServiceFacade
-import network.bisq.mobile.domain.utils.resultCatching
-import network.bisq.mobile.presentation.common.ui.base.BasePresenter
 import network.bisq.mobile.presentation.main.MainPresenter
+import network.bisq.mobile.presentation.trade.trade_detail.states.common.TradeStepPresenter
 
 class BuyerStateLightning3bPresenter(
     mainPresenter: MainPresenter,
-    private val tradesServiceFacade: TradesServiceFacade,
-) : BasePresenter(mainPresenter) {
-    private val _uiState = MutableStateFlow(BuyerStateLightning3bUiState(trade = tradesServiceFacade.selectedTrade.value))
+    tradesServiceFacade: TradesServiceFacade,
+    tradeId: String,
+) : TradeStepPresenter(mainPresenter, tradesServiceFacade, tradeId) {
+    private val _uiState = MutableStateFlow(BuyerStateLightning3bUiState(trade = trade.value))
     val uiState: StateFlow<BuyerStateLightning3bUiState> = _uiState.asStateFlow()
 
     private val _isCompleteTradeEnabled = MutableStateFlow(true)
@@ -23,7 +23,7 @@ class BuyerStateLightning3bPresenter(
     override fun onViewAttached() {
         super.onViewAttached()
         presenterScope.launch {
-            tradesServiceFacade.selectedTrade.collect { trade -> _uiState.update { it.copy(trade = trade) } }
+            trade.collect { trade -> _uiState.update { it.copy(trade = trade) } }
         }
     }
 
@@ -34,19 +34,8 @@ class BuyerStateLightning3bPresenter(
     }
 
     private fun onCompleteTrade() {
-        val tradeId = _uiState.value.trade?.tradeId ?: return
-        guardedSuspendAction(
-            _isCompleteTradeEnabled,
-            "onCompleteTrade",
-            reEnableGuardOnComplete = false,
-        ) {
-            var sent = false
-            try {
-                sent = resultCatching { tradesServiceFacade.btcConfirmed(tradeId).getOrThrow() }.isSuccess
-            } finally {
-                // Also when cancelled: with reEnableGuardOnComplete = false the guard does not reopen by itself.
-                if (!sent) _isCompleteTradeEnabled.value = true
-            }
+        runTradeAction(_isCompleteTradeEnabled, "onCompleteTrade") { tradeId ->
+            tradesServiceFacade.btcConfirmed(tradeId)
         }
     }
 }

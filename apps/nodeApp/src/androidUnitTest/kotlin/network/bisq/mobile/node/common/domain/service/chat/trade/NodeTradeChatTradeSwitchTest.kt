@@ -46,9 +46,9 @@ import bisq.chat.bisq_easy.open_trades.BisqEasyOpenTradeMessage as Bisq2BisqEasy
 
 /**
  * The trade chat screen shows the trade of its route, and what the user sends or reacts with there has to
- * reach that trade's peer, whatever else moved the shared trade selection meanwhile. A take-offer that
- * completes while its review screen is still composed under the chat (the enter transition of a chat
- * notification tap) selects the new trade after the chat selected its own.
+ * reach that trade's peer, whatever other trade opens meanwhile. A take-offer that completes while its
+ * review screen is still composed under the chat (the enter transition of a chat notification tap) opens
+ * its new trade after the chat resolved its own.
  *
  * Real presenter on the real embedded-node facade: the presenter knows which trade the screen shows, the
  * facade decides which Bisq 2 channel a message goes to.
@@ -60,8 +60,7 @@ class NodeTradeChatTradeSwitchTest : NodeKoinIntegrationTestBase() {
     private val bisq2ChannelA = bisq2Channel(bisq2MessageA)
     private val bisq2ChannelC = bisq2Channel(bisq2MessageC)
 
-    private val openTradeItems = MutableStateFlow(listOf(openTrade(TRADE_A), openTrade(TRADE_C)))
-    private val selectedTrade = MutableStateFlow<TradeItemPresentationModel?>(null)
+    private val openTradeItems = MutableStateFlow(listOf(openTrade(TRADE_A)))
 
     private val channelService: BisqEasyOpenTradeChannelService = mockk(relaxed = true)
     private val userIdentityService: UserIdentityService = mockk(relaxed = true)
@@ -80,10 +79,6 @@ class NodeTradeChatTradeSwitchTest : NodeKoinIntegrationTestBase() {
         every { tradesServiceFacade.openTradeItems } returns openTradeItems
         every { tradesServiceFacade.openTradesSynced } returns MutableStateFlow(true)
         every { tradesServiceFacade.openTradesSyncFailed } returns MutableStateFlow(false)
-        every { tradesServiceFacade.selectedTrade } returns selectedTrade
-        every { tradesServiceFacade.selectOpenTrade(any()) } answers {
-            selectedTrade.value = openTradeItems.value.find { it.tradeId == firstArg<String>() }
-        }
         every { userProfileServiceFacade.userProfiles } returns MutableStateFlow(emptyList())
         every { userProfileServiceFacade.ignoredProfileIds } returns MutableStateFlow(emptySet())
         every { settingsRepository.data } returns MutableStateFlow(Settings())
@@ -132,9 +127,9 @@ class NodeTradeChatTradeSwitchTest : NodeKoinIntegrationTestBase() {
     }
 
     @Test
-    fun `a message sent on trade A's chat reaches trade A after another trade is selected`() =
+    fun `a message sent on trade A's chat reaches trade A after another trade opens`() =
         runTest {
-            openChatOnTradeAThenSelectTradeC()
+            openChatOnTradeAThenOpenTradeC()
 
             presenter.onAction(TradeChatUiAction.OnSendMessage("hello"))
             advanceUntilIdle()
@@ -144,9 +139,9 @@ class NodeTradeChatTradeSwitchTest : NodeKoinIntegrationTestBase() {
         }
 
     @Test
-    fun `a reaction added on trade A's chat reaches trade A after another trade is selected`() =
+    fun `a reaction added on trade A's chat reaches trade A after another trade opens`() =
         runTest {
-            openChatOnTradeAThenSelectTradeC()
+            openChatOnTradeAThenOpenTradeC()
 
             presenter.onAction(TradeChatUiAction.OnAddReaction(message(), ReactionEnum.THUMBS_UP))
             advanceUntilIdle()
@@ -156,9 +151,9 @@ class NodeTradeChatTradeSwitchTest : NodeKoinIntegrationTestBase() {
         }
 
     @Test
-    fun `a reaction removed on trade A's chat is removed on trade A after another trade is selected`() =
+    fun `a reaction removed on trade A's chat is removed on trade A after another trade opens`() =
         runTest {
-            openChatOnTradeAThenSelectTradeC()
+            openChatOnTradeAThenOpenTradeC()
             val reaction =
                 mockk<BisqEasyOpenTradeMessageReaction>(relaxed = true) {
                     every { reactionId } returns ReactionEnum.THUMBS_UP.ordinal
@@ -172,8 +167,8 @@ class NodeTradeChatTradeSwitchTest : NodeKoinIntegrationTestBase() {
             verify(exactly = 0) { channelService.sendTextMessageReaction(any(), bisq2ChannelC, any(), any()) }
         }
 
-    /** The chat opens on trade A, then a completed take-offer selects its new trade C, as `TakeOfferCoordinator` does. */
-    private fun TestScope.openChatOnTradeAThenSelectTradeC() {
+    /** The chat opens on trade A, then a completed take-offer opens its new trade C. */
+    private fun TestScope.openChatOnTradeAThenOpenTradeC() {
         presenter.initialize(TRADE_A)
         advanceUntilIdle()
         assertEquals(
@@ -182,7 +177,7 @@ class NodeTradeChatTradeSwitchTest : NodeKoinIntegrationTestBase() {
                 ?.tradeId,
         )
 
-        tradesServiceFacade.selectOpenTrade(TRADE_C)
+        openTradeItems.value = openTradeItems.value + openTrade(TRADE_C)
         advanceUntilIdle()
     }
 

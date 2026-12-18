@@ -31,13 +31,15 @@ import network.bisq.mobile.presentation.common.ui.utils.ExcludeFromCoverage
 import network.bisq.mobile.presentation.common.ui.utils.RememberPresenterLifecycle
 import network.bisq.mobile.presentation.settings.support.SupportChannelLink
 import org.koin.compose.koinInject
+import org.koin.core.parameter.parametersOf
 
 @Composable
 fun InterruptedTradePane(
+    tradeId: String,
     showSupportChannel: Boolean,
     onOpenSupportChannel: () -> Unit,
 ) {
-    val presenter: InterruptedTradePresenter = koinInject()
+    val presenter: InterruptedTradePresenter = koinInject { parametersOf(tradeId) }
     RememberPresenterLifecycle(presenter)
 
     val uiState by presenter.uiState.collectAsState()

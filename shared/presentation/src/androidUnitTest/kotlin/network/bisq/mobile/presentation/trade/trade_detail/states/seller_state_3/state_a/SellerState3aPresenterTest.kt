@@ -4,12 +4,14 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceUntilIdle
 import network.bisq.mobile.data.replicated.presentation.open_trades.TradeItemPresentationModel
 import network.bisq.mobile.data.service.trades.TradesServiceFacade
+import network.bisq.mobile.presentation.common.ui.components.organisms.SnackbarType
 import network.bisq.mobile.presentation.main.MainPresenter
 import network.bisq.mobile.test.presentation.coroutines.PresentationKoinTestBase
 import kotlin.test.Test
@@ -21,16 +23,16 @@ import kotlin.test.assertTrue
 class SellerState3aPresenterTest : PresentationKoinTestBase() {
     private val mainPresenter: MainPresenter = mockk(relaxed = true)
     private val tradesServiceFacade: TradesServiceFacade = mockk(relaxed = true)
-    private val selectedTrade = MutableStateFlow<TradeItemPresentationModel?>(tradeWithId("trade-1"))
+    private val openTradeItems = MutableStateFlow(listOf(tradeWithId("trade-1")))
 
     override fun onKoinReady() {
-        every { tradesServiceFacade.selectedTrade } returns selectedTrade
+        every { tradesServiceFacade.openTradeItems } returns openTradeItems
     }
 
     @Test
     fun `rapid double-tap on confirmSend triggers sellerConfirmBtcSent only once`() =
         runTest {
-            val presenter = SellerState3aPresenter(mainPresenter, tradesServiceFacade)
+            val presenter = SellerState3aPresenter(mainPresenter, tradesServiceFacade, "trade-1")
             presenter.onViewAttached()
             presenter.onAction(SellerState3aUiAction.OnPaymentProofInput("tx-id-123", isValid = true))
             coEvery { tradesServiceFacade.sellerConfirmBtcSent("trade-1", any()) } coAnswers {
@@ -47,9 +49,9 @@ class SellerState3aPresenterTest : PresentationKoinTestBase() {
         }
 
     @Test
-    fun `confirm send failure re-enables confirm guard`() =
+    fun `confirm send failure is shown and re-enables confirm guard`() =
         runTest {
-            val presenter = SellerState3aPresenter(mainPresenter, tradesServiceFacade)
+            val presenter = SellerState3aPresenter(mainPresenter, tradesServiceFacade, "trade-1")
             presenter.onViewAttached()
             presenter.onAction(SellerState3aUiAction.OnPaymentProofInput("tx-id-123", isValid = true))
             coEvery { tradesServiceFacade.sellerConfirmBtcSent("trade-1", any()) } returns
@@ -59,12 +61,13 @@ class SellerState3aPresenterTest : PresentationKoinTestBase() {
             advanceUntilIdle()
 
             assertTrue(presenter.isConfirmSendEnabled.value)
+            verify(exactly = 1) { globalUiManager.showSnackbar(any(), SnackbarType.ERROR, any(), any()) }
         }
 
     @Test
     fun `show and close toggle the qr sheet`() =
         runTest {
-            val presenter = SellerState3aPresenter(mainPresenter, tradesServiceFacade)
+            val presenter = SellerState3aPresenter(mainPresenter, tradesServiceFacade, "trade-1")
             presenter.onViewAttached()
             assertFalse(presenter.uiState.value.isQrSheetVisible)
 
@@ -78,7 +81,7 @@ class SellerState3aPresenterTest : PresentationKoinTestBase() {
     @Test
     fun `open in wallet closes the sheet and hands the schemed uri to the url launcher`() =
         runTest {
-            val presenter = SellerState3aPresenter(mainPresenter, tradesServiceFacade)
+            val presenter = SellerState3aPresenter(mainPresenter, tradesServiceFacade, "trade-1")
             presenter.onViewAttached()
             val uri = "lightning:lnbc2500u1pvjluezpp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypq"
             presenter.onAction(SellerState3aUiAction.OnShowQr)
@@ -92,16 +95,16 @@ class SellerState3aPresenterTest : PresentationKoinTestBase() {
         }
 
     @Test
-    fun `confirm send targets the trade on screen when tapped, not the selection at resolution`() =
+    fun `confirm send targets the trade on screen when tapped, not another trade opened meanwhile`() =
         runTest {
-            val presenter = SellerState3aPresenter(mainPresenter, tradesServiceFacade)
+            val presenter = SellerState3aPresenter(mainPresenter, tradesServiceFacade, "trade-1")
             presenter.onViewAttached()
             presenter.onAction(SellerState3aUiAction.OnPaymentProofInput("tx-id-123", isValid = true))
             coEvery { tradesServiceFacade.sellerConfirmBtcSent(any(), any()) } returns Result.success(Unit)
 
             presenter.onAction(SellerState3aUiAction.OnConfirmSend)
-            // Before the launched action runs: a deep link or notification switched the selection.
-            selectedTrade.value = tradeWithId("trade-2")
+            // Before the launched action runs: a deep link or notification opened another trade.
+            openTradeItems.value = openTradeItems.value + tradeWithId("trade-2")
             advanceUntilIdle()
 
             coVerify(exactly = 1) { tradesServiceFacade.sellerConfirmBtcSent("trade-1", "tx-id-123") }
@@ -109,15 +112,15 @@ class SellerState3aPresenterTest : PresentationKoinTestBase() {
         }
 
     @Test
-    fun `confirm send targets the attached trade when the selection changed before the tap`() =
+    fun `confirm send targets its own trade when another trade opened before the tap`() =
         runTest {
-            val presenter = SellerState3aPresenter(mainPresenter, tradesServiceFacade)
+            val presenter = SellerState3aPresenter(mainPresenter, tradesServiceFacade, "trade-1")
             presenter.onViewAttached()
             presenter.onAction(SellerState3aUiAction.OnPaymentProofInput("tx-id-123", isValid = true))
             coEvery { tradesServiceFacade.sellerConfirmBtcSent(any(), any()) } returns Result.success(Unit)
 
-            // Something else selected another trade while this one is on screen.
-            selectedTrade.value = tradeWithId("trade-2")
+            // Another trade opened while this one is on screen.
+            openTradeItems.value = openTradeItems.value + tradeWithId("trade-2")
             presenter.onAction(SellerState3aUiAction.OnConfirmSend)
             advanceUntilIdle()
 
@@ -134,7 +137,7 @@ class SellerState3aPresenterTest : PresentationKoinTestBase() {
     @Test
     fun `confirming an on-chain proof that failed validation asks first and a dismiss hides the dialog`() =
         runTest {
-            val presenter = SellerState3aPresenter(mainPresenter, tradesServiceFacade)
+            val presenter = SellerState3aPresenter(mainPresenter, tradesServiceFacade, "trade-1")
             presenter.onViewAttached()
             presenter.onAction(SellerState3aUiAction.OnPaymentProofInput("not-a-tx", isValid = false))
 
@@ -152,7 +155,7 @@ class SellerState3aPresenterTest : PresentationKoinTestBase() {
     @Test
     fun `the confirm button needs a proof on-chain but not on lightning`() =
         runTest {
-            val presenter = SellerState3aPresenter(mainPresenter, tradesServiceFacade)
+            val presenter = SellerState3aPresenter(mainPresenter, tradesServiceFacade, "trade-1")
             presenter.onViewAttached()
             assertFalse(presenter.uiState.value.isConfirmButtonEnabled)
 

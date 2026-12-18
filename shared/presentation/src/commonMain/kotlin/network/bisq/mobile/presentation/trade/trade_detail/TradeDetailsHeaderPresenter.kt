@@ -22,28 +22,23 @@ import network.bisq.mobile.domain.formatters.TradeDurationFormatter
 import network.bisq.mobile.domain.repository.SettingsRepository
 import network.bisq.mobile.i18n.I18nSupport
 import network.bisq.mobile.i18n.i18n
-import network.bisq.mobile.presentation.common.ui.base.BasePresenter
 import network.bisq.mobile.presentation.common.ui.navigation.NavRoute
 import network.bisq.mobile.presentation.main.MainPresenter
+import network.bisq.mobile.presentation.trade.trade_detail.states.common.TradeStepPresenter
 
 class TradeDetailsHeaderPresenter(
     private val mainPresenter: MainPresenter,
-    var tradesServiceFacade: TradesServiceFacade,
-    var mediationServiceFacade: MediationServiceFacade,
+    tradesServiceFacade: TradesServiceFacade,
+    private val mediationServiceFacade: MediationServiceFacade,
     val userProfileServiceFacade: UserProfileServiceFacade,
     private val settingsRepository: SettingsRepository,
-) : BasePresenter(mainPresenter) {
+    tradeId: String,
+) : TradeStepPresenter(mainPresenter, tradesServiceFacade, tradeId) {
     enum class TradeCloseType {
         REJECT,
         CANCEL,
         COMPLETED,
     }
-
-    // The trade this header shows and acts on: the one selected when it attached, which is the trade on
-    // screen. A later selection belongs to another screen and must change neither what the header shows
-    // nor the trade a reject, cancel or mediation reaches; showing one trade while acting on another would
-    // be worse than either.
-    private var attachedTrade: TradeItemPresentationModel? = null
 
     private val _uiState = MutableStateFlow(TradeDetailsHeaderUiState())
     val uiState: StateFlow<TradeDetailsHeaderUiState> = _uiState.asStateFlow()
@@ -66,10 +61,10 @@ class TradeDetailsHeaderPresenter(
             }
         }
 
-        require(tradesServiceFacade.selectedTrade.value != null)
-        val openTradeItemModel = tradesServiceFacade.selectedTrade.value!!
-        attachedTrade = openTradeItemModel
+        whenTradeAvailable(::observeTrade)
+    }
 
+    private fun observeTrade(openTradeItemModel: TradeItemPresentationModel) {
         presenterScope.launch {
             combine(
                 I18nSupport.currentLanguage,
@@ -149,7 +144,7 @@ class TradeDetailsHeaderPresenter(
     }
 
     private fun onOpenPeerProfile() {
-        val peersProfileId = attachedTrade?.peersUserProfile?.id ?: return
+        val peersProfileId = trade.value?.peersUserProfile?.id ?: return
         navigateTo(NavRoute.PeerProfile(peersProfileId))
     }
 
@@ -310,7 +305,6 @@ class TradeDetailsHeaderPresenter(
         reason: AnalyticsEvent.Trade.InterruptReason = AnalyticsEvent.Trade.InterruptReason.UNSPECIFIED,
     ) {
         _uiState.update { it.copy(showInterruptionConfirmationDialog = false) }
-        val tradeId = attachedTrade?.tradeId ?: return
         guardedSuspendAction(_isInterruptTradeEnabled, "onInterruptTrade") {
             val closeType = _uiState.value.tradeCloseType
             if (closeType != confirmedCloseType) {
@@ -343,7 +337,7 @@ class TradeDetailsHeaderPresenter(
     }
 
     private fun onOpenMediation() {
-        val trade = attachedTrade
+        val trade = trade.value
         if (trade == null) {
             _uiState.update { it.copy(mediationError = "mobile.bisqEasy.tradeState.mediationFailed".i18n()) }
             return
@@ -370,7 +364,6 @@ class TradeDetailsHeaderPresenter(
         // Keeps the analytics opt-in and the direction: the settings collector owns the first, and both
         // are only ever re-set on attach.
         _uiState.update { TradeDetailsHeaderUiState(directionEnum = it.directionEnum, isAnalyticsEnabled = it.isAnalyticsEnabled) }
-        attachedTrade = null
     }
 
     private data class PaymentData(

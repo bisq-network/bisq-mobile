@@ -8,6 +8,7 @@ import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import network.bisq.mobile.data.model.TradeCancelReason
@@ -64,6 +65,23 @@ class InterruptedTradePresenterTest : PresentationKoinTestBase() {
         }
     }
 
+    // The id of the trade the screen was opened for; the presenter is built for it.
+    private var tradeIdOnScreen = "none"
+
+    private val openTrades = MutableStateFlow<List<TradeItemPresentationModel>>(emptyList())
+
+    /** The screen was opened for [trade], which is open; null for a trade that is not open. */
+    private fun givenTradeOnScreen(trade: TradeItemPresentationModel?) {
+        openTrades.value = listOfNotNull(trade)
+        every { tradesServiceFacade.openTradeItems } returns openTrades
+        tradeIdOnScreen = trade?.tradeId ?: "none"
+    }
+
+    /** Another trade opens while this one is on screen, as a deep link or a notification can do. */
+    private fun openAnotherTrade(other: TradeItemPresentationModel) {
+        openTrades.value = openTrades.value + other
+    }
+
     private fun createPresenter() =
         InterruptedTradePresenter(
             mainPresenter,
@@ -71,17 +89,18 @@ class InterruptedTradePresenterTest : PresentationKoinTestBase() {
             mediationServiceFacade,
             tradeReadStateRepository,
             tradeCancelReasonRepository,
+            tradeIdOnScreen,
         )
 
     /** A trade with the flows [InterruptedTradePresenter.onViewAttached] collects. */
     private fun attachableTrade(tradeId: String): TradeItemPresentationModel =
-        createTradeDetailsHeaderTestHarness(isSeller = false).selectedTrade.value!!.also {
+        createTradeDetailsHeaderTestHarness(isSeller = false).trade.also {
             every { it.tradeId } returns tradeId
         }
 
     private fun selectTrade(tradeId: String): TradeItemPresentationModel {
         val tradeItem = attachableTrade(tradeId)
-        every { tradesServiceFacade.selectedTrade } returns MutableStateFlow(tradeItem)
+        givenTradeOnScreen(tradeItem)
         return tradeItem
     }
 
@@ -105,18 +124,17 @@ class InterruptedTradePresenterTest : PresentationKoinTestBase() {
         }
 
     @Test
-    fun `close trade targets the trade on screen when tapped, not the selection at resolution`() =
+    fun `close trade targets the trade on screen when tapped, not another trade opened meanwhile`() =
         runTest {
             val tradeItem = attachableTrade("t-1")
-            val selectedFlow = MutableStateFlow<TradeItemPresentationModel?>(tradeItem)
-            every { tradesServiceFacade.selectedTrade } returns selectedFlow
+            givenTradeOnScreen(tradeItem)
             coEvery { tradesServiceFacade.closeTrade(any()) } returns Result.success(Unit)
             val presenter = createAttachedPresenter()
             val otherItem = attachableTrade("t-2")
 
             presenter.onAction(InterruptedTradeUiAction.OnCloseTrade)
-            // Before the launched action runs: a deep link or notification switched the selection.
-            selectedFlow.value = otherItem
+            // Before the launched action runs: a deep link or notification opened another trade.
+            openAnotherTrade(otherItem)
 
             coVerify(timeout = 500, exactly = 1) { tradesServiceFacade.closeTrade("t-1") }
             coVerify(exactly = 0) { tradesServiceFacade.closeTrade("t-2") }
@@ -125,17 +143,16 @@ class InterruptedTradePresenterTest : PresentationKoinTestBase() {
         }
 
     @Test
-    fun `close trade targets the attached trade when the selection changed before the tap`() =
+    fun `close trade targets its own trade when another trade opened before the tap`() =
         runTest {
             val attached = attachableTrade("t-1")
-            val selectedFlow = MutableStateFlow<TradeItemPresentationModel?>(attached)
-            every { tradesServiceFacade.selectedTrade } returns selectedFlow
+            givenTradeOnScreen(attached)
             coEvery { tradesServiceFacade.closeTrade(any()) } returns Result.success(Unit)
             val presenter = createPresenter()
             presenter.onViewAttached()
 
-            // Something else selected another trade while this one is on screen.
-            selectedFlow.value = attachableTrade("t-2")
+            // Another trade opened while this one is on screen.
+            openAnotherTrade(attachableTrade("t-2"))
             presenter.onAction(InterruptedTradeUiAction.OnCloseTrade)
 
             coVerify(timeout = 500, exactly = 1) { tradesServiceFacade.closeTrade("t-1") }
@@ -144,17 +161,16 @@ class InterruptedTradePresenterTest : PresentationKoinTestBase() {
         }
 
     @Test
-    fun `report to mediator reports the attached trade when the selection changed before the tap`() =
+    fun `report to mediator reports its own trade when another trade opened before the tap`() =
         runTest {
             val attached = attachableTrade("t-1")
             val other = attachableTrade("t-2")
-            val selectedFlow = MutableStateFlow<TradeItemPresentationModel?>(attached)
-            every { tradesServiceFacade.selectedTrade } returns selectedFlow
+            givenTradeOnScreen(attached)
             coEvery { mediationServiceFacade.reportToMediator(any()) } returns Result.success(Unit)
             val presenter = createPresenter()
             presenter.onViewAttached()
 
-            selectedFlow.value = other
+            openAnotherTrade(other)
             presenter.onAction(InterruptedTradeUiAction.OnReportToMediator)
 
             coVerify(timeout = 500, exactly = 1) { mediationServiceFacade.reportToMediator(attached) }
@@ -378,10 +394,10 @@ class InterruptedTradePresenterTest : PresentationKoinTestBase() {
         initiator: RoleEnum?,
     ): TradeDetailsHeaderTestHarness {
         val harness = createTradeDetailsHeaderTestHarness(isSeller = false)
-        val tradeItem = harness.selectedTrade.value!!
+        val tradeItem = harness.trade
         val tradeModel = tradeItem.bisqEasyTradeModel
         every { tradeItem.tradeId } returns TRADE_ID
-        every { tradesServiceFacade.selectedTrade } returns harness.selectedTrade
+        givenTradeOnScreen(harness.trade)
         every { tradeModel.isMaker } returns isMaker
         harness.interruptTradeInitiatorFlow.value = initiator
         return harness
@@ -410,8 +426,8 @@ class InterruptedTradePresenterTest : PresentationKoinTestBase() {
     private fun assertErrorMessageVisible(state: BisqEasyTradeStateEnum) =
         runTest {
             val harness = createTradeDetailsHeaderTestHarness(isSeller = false)
-            val tradeModel = harness.selectedTrade.value!!.bisqEasyTradeModel
-            every { tradesServiceFacade.selectedTrade } returns harness.selectedTrade
+            val tradeModel = harness.trade.bisqEasyTradeModel
+            givenTradeOnScreen(harness.trade)
             every { tradeModel.errorMessage } returns MutableStateFlow("simulated")
             every { tradeModel.peersErrorMessage } returns MutableStateFlow("simulated")
             val presenter = createPresenter()
