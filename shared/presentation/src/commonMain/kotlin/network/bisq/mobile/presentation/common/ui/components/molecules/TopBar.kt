@@ -34,7 +34,6 @@ import network.bisq.mobile.presentation.common.ui.components.atoms.debouncedClic
 import network.bisq.mobile.presentation.common.ui.components.atoms.icons.BisqLogoSmall
 import network.bisq.mobile.presentation.common.ui.components.atoms.icons.MyUserProfileIcon
 import network.bisq.mobile.presentation.common.ui.components.atoms.layout.BisqGap
-import network.bisq.mobile.presentation.common.ui.navigation.TabNavRoute
 import network.bisq.mobile.presentation.common.ui.navigation.manager.NavigationManager
 import network.bisq.mobile.presentation.common.ui.theme.BisqTheme
 import network.bisq.mobile.presentation.common.ui.theme.BisqUIConstants
@@ -48,13 +47,14 @@ interface ITopBarPresenter : ViewPresenter {
     val showAnimation: StateFlow<Boolean>
     val connectivityStatus: StateFlow<ConnectivityService.ConnectivityStatus>
 
-    fun avatarEnabled(currentTab: TabNavRoute?): Boolean
-
     fun navigateToUserProfile()
 }
 
 /**
  * Stateful TopBar with dependencies - for production use
+ * @param avatarEnabled whether a tap on the avatar opens the user profile. Pass a value derived from
+ * observed state only: a value read from the navigation controller during composition is not tracked,
+ * so the avatar would keep whatever answer it got at its last recomposition.
  * @param extraActions will be rendered before user avatar
  */
 @Composable
@@ -63,13 +63,13 @@ fun TopBar(
     isHome: Boolean = false,
     backBehavior: (() -> Unit)? = null,
     showUserAvatar: Boolean = true,
+    avatarEnabled: Boolean = true,
     extraActions: @Composable (RowScope.() -> Unit)? = null,
 ) {
     val navigationManager: NavigationManager = koinInject()
     val presenter: ITopBarPresenter = koinInject()
     RememberPresenterLifecycle(presenter)
 
-    val currentTabDestination by navigationManager.currentTab.collectAsState()
     val showAnimation by presenter.showAnimation.collectAsState()
     val userProfile by presenter.userProfile.collectAsState()
     val userProfileIcon by presenter.userProfileIcon.collectAsState()
@@ -84,7 +84,7 @@ fun TopBar(
         userProfileIcon = userProfileIcon,
         connectivityStatusFlow = presenter.connectivityStatus,
         showAnimation = showAnimation,
-        avatarEnabled = presenter.avatarEnabled(currentTabDestination),
+        avatarEnabled = avatarEnabled,
         onAvatarClick = { presenter.navigateToUserProfile() },
         extraActions = extraActions,
     )

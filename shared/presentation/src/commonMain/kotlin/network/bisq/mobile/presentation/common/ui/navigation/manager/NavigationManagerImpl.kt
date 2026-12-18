@@ -142,6 +142,12 @@ class NavigationManagerImpl(
         }.getOrNull() ?: false
     }
 
+    override fun isInBackStack(destination: NavRoute): Boolean {
+        val navController = rootNavControllerFlow.value ?: return false
+        // getBackStackEntry matches the route type and its arguments, and throws when no entry does.
+        return runCatching { navController.getBackStackEntry(destination) }.isSuccess
+    }
+
     override fun isAtHomeTab(): Boolean {
         val navController = tabNavControllerFlow.value ?: return false
         val isHomeTab =

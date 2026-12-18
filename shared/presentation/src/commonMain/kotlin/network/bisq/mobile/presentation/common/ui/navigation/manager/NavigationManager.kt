@@ -65,4 +65,11 @@ interface NavigationManager {
      * bounds the PrivateChat ⇄ PeerProfile tap cycle instead of stacking a copy per round trip.
      */
     fun isPreviousRoute(destination: NavRoute): Boolean
+
+    /**
+     * True when an entry anywhere in the root back stack is exactly [destination] — same route type
+     * AND same arguments. Lets a screen reachable from many places return to its open copy instead of
+     * stacking another one.
+     */
+    fun isInBackStack(destination: NavRoute): Boolean
 }

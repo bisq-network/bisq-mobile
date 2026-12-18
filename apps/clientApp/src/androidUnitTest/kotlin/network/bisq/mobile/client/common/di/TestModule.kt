@@ -59,6 +59,8 @@ val clientTestModule =
 
                 override fun isPreviousRoute(destination: NavRoute): Boolean = false
 
+                override fun isInBackStack(destination: NavRoute): Boolean = false
+
                 override fun showBackButton(): Boolean = false
 
                 override fun navigate(
@@ -97,8 +99,6 @@ val clientTestModule =
                 override val showAnimation: StateFlow<Boolean> = MutableStateFlow(false)
                 override val connectivityStatus: StateFlow<ConnectivityService.ConnectivityStatus> =
                     MutableStateFlow(ConnectivityService.ConnectivityStatus.CONNECTED_AND_DATA_RECEIVED)
-
-                override fun avatarEnabled(currentTab: TabNavRoute?): Boolean = false
 
                 override fun navigateToUserProfile() {}
 
