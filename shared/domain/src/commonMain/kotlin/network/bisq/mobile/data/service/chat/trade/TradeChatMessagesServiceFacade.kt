@@ -23,10 +23,9 @@ interface TradeChatMessagesServiceFacade : LifeCycleAware {
     val chatMessagesSyncFailed: StateFlow<Boolean>
 
     /*
-     * Chat actions act on the chat of [tradeId], the trade the user was looking at when acting, never on
-     * `TradesServiceFacade.selectedTrade`: another screen or a completed take-offer can select a different
-     * trade while this chat is open, and the message would reach that trade's peer. A trade that is not
-     * open fails with `TradeNotFoundException` and nothing is sent.
+     * Chat actions act on the chat of [tradeId], the trade the user was looking at when acting: another
+     * trade can open while this chat is open, and the message must not reach that trade's peer. A trade
+     * that is not open fails with `TradeNotFoundException` and nothing is sent.
      */
 
     suspend fun sendChatMessage(

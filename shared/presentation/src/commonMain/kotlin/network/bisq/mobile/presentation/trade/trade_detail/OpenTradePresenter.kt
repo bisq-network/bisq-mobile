@@ -22,7 +22,7 @@ import network.bisq.mobile.data.replicated.trade.bisq_easy.protocol.BisqEasyTrad
 import network.bisq.mobile.data.replicated.trade.bisq_easy.protocol.isAborted
 import network.bisq.mobile.data.replicated.user.profile.UserProfileVOExtension.id
 import network.bisq.mobile.data.service.trades.TradesServiceFacade
-import network.bisq.mobile.data.service.trades.selectOpenTradeWhenSynced
+import network.bisq.mobile.data.service.trades.awaitOpenTrade
 import network.bisq.mobile.data.service.user_profile.UserProfileServiceFacade
 import network.bisq.mobile.domain.repository.TradeReadStateRepository
 import network.bisq.mobile.domain.service.community.CommunityHubService
@@ -137,7 +137,7 @@ class OpenTradePresenter(
         tradeJob?.cancel()
         tradeJob =
             presenterScope.launch {
-                val currentTrade = tradesServiceFacade.selectOpenTradeWhenSynced(tradeId)
+                val currentTrade = tradesServiceFacade.awaitOpenTrade(tradeId)
                 _uiState.update { it.copy(trade = currentTrade) }
                 if (currentTrade == null) {
                     log.w { "OpenTradePresenter.initialize could not resolve trade ${tradeId.take(8)}: absent from the synced open trades, or the sync failed - skipping flow collection" }

@@ -21,7 +21,6 @@ import network.bisq.mobile.domain.model.trade.TradeRoleFilter
 import network.bisq.mobile.domain.model.trade.TradeSort
 
 interface TradesServiceFacade : LifeCycleAware {
-    val selectedTrade: StateFlow<TradeItemPresentationModel?>
     val openTradeItems: StateFlow<List<TradeItemPresentationModel>>
 
     /**
@@ -56,11 +55,8 @@ interface TradesServiceFacade : LifeCycleAware {
         takeOfferErrorMessage: MutableStateFlow<String?>,
     ): Result<String>
 
-    fun selectOpenTrade(tradeId: String)
-
     /**
-     * Trade actions act on [tradeId], captured by the caller when the user initiated the action, never on
-     * [selectedTrade]. A trade that is not open fails with [TradeNotFoundException] and nothing is sent.
+     * Trade actions act on [tradeId], the trade the caller's screen was opened for. A trade that is not open fails with [TradeNotFoundException] and nothing is sent.
      *
      * [reason] comes from the optional chips on the interrupt dialog — analytics only (#1711).
      */
@@ -108,8 +104,6 @@ interface TradesServiceFacade : LifeCycleAware {
 
     suspend fun btcConfirmed(tradeId: String): Result<Unit>
 
-    fun resetSelectedTradeToNull()
-
     suspend fun getClosedTradesPaginated(
         params: PaginationParams,
         search: String? = null,
@@ -128,8 +122,7 @@ interface TradesServiceFacade : LifeCycleAware {
  * arrived and when they are not going to, and a duration would only be wrong in one of the two
  * directions.
  *
- * Read-only: it never writes [TradesServiceFacade.selectedTrade], so screens resolving different trades
- * at once cannot disturb each other.
+ * Read-only, so screens resolving different trades at once cannot disturb each other.
  */
 suspend fun TradesServiceFacade.awaitOpenTrade(tradeId: String): TradeItemPresentationModel? =
     // Every flow replays its current value, so a trade already in the list resolves without waiting.
@@ -143,25 +136,13 @@ suspend fun TradesServiceFacade.awaitOpenTrade(tradeId: String): TradeItemPresen
  * including once it has closed. Changes to other trades do not emit, so a trade screen following its
  * route trade only reacts to its own.
  *
- * Read-only, like [awaitOpenTrade]: it never touches [TradesServiceFacade.selectedTrade]. It does not
- * wait for the open trades to sync either; resolve the trade with [awaitOpenTrade] first when an empty
+ * Read-only, like [awaitOpenTrade]. It does not wait for the open trades to sync; resolve the trade with [awaitOpenTrade] first when an empty
  * list must not read as absent.
  */
 fun TradesServiceFacade.observeOpenTrade(tradeId: String): Flow<TradeItemPresentationModel?> =
     openTradeItems
         .map { items -> items.find { it.tradeId == tradeId } }
         .distinctUntilChanged()
-
-/**
- * [awaitOpenTrade], then selects the trade once it resolved. Selecting only at the end matters: two
- * screens waiting on different trades (a deep link and a chat notification) would otherwise overwrite
- * each other's selection on every emission, and the trade screens render that one global.
- */
-suspend fun TradesServiceFacade.selectOpenTradeWhenSynced(tradeId: String): TradeItemPresentationModel? {
-    val trade = awaitOpenTrade(tradeId) ?: return null
-    selectOpenTrade(trade.tradeId)
-    return trade
-}
 
 /**
  * Whether this user has ever traded with [profileId] — open trades first (in memory, free), then

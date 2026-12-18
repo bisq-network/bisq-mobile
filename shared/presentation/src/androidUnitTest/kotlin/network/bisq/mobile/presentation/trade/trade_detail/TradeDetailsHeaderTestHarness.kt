@@ -22,7 +22,7 @@ import network.bisq.mobile.data.replicated.user.profile.createMockUserProfile
 import network.bisq.mobile.data.replicated.user.reputation.ReputationScoreVO
 
 internal data class TradeDetailsHeaderTestHarness(
-    val selectedTrade: MutableStateFlow<TradeItemPresentationModel?>,
+    val trade: TradeItemPresentationModel,
     val tradeStateFlow: MutableStateFlow<BisqEasyTradeStateEnum>,
     val isInMediationFlow: MutableStateFlow<Boolean>,
     val paymentProofFlow: MutableStateFlow<String?>,
@@ -98,9 +98,8 @@ internal fun createTradeDetailsHeaderTestHarness(isSeller: Boolean): TradeDetail
     every { model.quoteCurrencyCode } returns "USD"
     every { model.bitcoinSettlementMethod } returns "LIGHTNING"
 
-    val selectedTrade = MutableStateFlow<TradeItemPresentationModel?>(model)
     return TradeDetailsHeaderTestHarness(
-        selectedTrade = selectedTrade,
+        trade = model,
         tradeStateFlow = tradeStateFlow,
         isInMediationFlow = isInMediationFlow,
         paymentProofFlow = paymentProofFlow,

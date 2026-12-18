@@ -23,11 +23,9 @@ import kotlin.test.assertTrue
 class SellerState3aPresenterTest : PresentationKoinTestBase() {
     private val mainPresenter: MainPresenter = mockk(relaxed = true)
     private val tradesServiceFacade: TradesServiceFacade = mockk(relaxed = true)
-    private val selectedTrade = MutableStateFlow<TradeItemPresentationModel?>(tradeWithId("trade-1"))
     private val openTradeItems = MutableStateFlow(listOf(tradeWithId("trade-1")))
 
     override fun onKoinReady() {
-        every { tradesServiceFacade.selectedTrade } returns selectedTrade
         every { tradesServiceFacade.openTradeItems } returns openTradeItems
     }
 
@@ -97,7 +95,7 @@ class SellerState3aPresenterTest : PresentationKoinTestBase() {
         }
 
     @Test
-    fun `confirm send targets the trade on screen when tapped, not the selection at resolution`() =
+    fun `confirm send targets the trade on screen when tapped, not another trade opened meanwhile`() =
         runTest {
             val presenter = SellerState3aPresenter(mainPresenter, tradesServiceFacade, "trade-1")
             presenter.onViewAttached()
@@ -105,8 +103,8 @@ class SellerState3aPresenterTest : PresentationKoinTestBase() {
             coEvery { tradesServiceFacade.sellerConfirmBtcSent(any(), any()) } returns Result.success(Unit)
 
             presenter.onAction(SellerState3aUiAction.OnConfirmSend)
-            // Before the launched action runs: a deep link or notification switched the selection.
-            selectedTrade.value = tradeWithId("trade-2")
+            // Before the launched action runs: a deep link or notification opened another trade.
+            openTradeItems.value = openTradeItems.value + tradeWithId("trade-2")
             advanceUntilIdle()
 
             coVerify(exactly = 1) { tradesServiceFacade.sellerConfirmBtcSent("trade-1", "tx-id-123") }
@@ -114,15 +112,15 @@ class SellerState3aPresenterTest : PresentationKoinTestBase() {
         }
 
     @Test
-    fun `confirm send targets the attached trade when the selection changed before the tap`() =
+    fun `confirm send targets its own trade when another trade opened before the tap`() =
         runTest {
             val presenter = SellerState3aPresenter(mainPresenter, tradesServiceFacade, "trade-1")
             presenter.onViewAttached()
             presenter.onAction(SellerState3aUiAction.OnPaymentProofInput("tx-id-123", isValid = true))
             coEvery { tradesServiceFacade.sellerConfirmBtcSent(any(), any()) } returns Result.success(Unit)
 
-            // Something else selected another trade while this one is on screen.
-            selectedTrade.value = tradeWithId("trade-2")
+            // Another trade opened while this one is on screen.
+            openTradeItems.value = openTradeItems.value + tradeWithId("trade-2")
             presenter.onAction(SellerState3aUiAction.OnConfirmSend)
             advanceUntilIdle()
 

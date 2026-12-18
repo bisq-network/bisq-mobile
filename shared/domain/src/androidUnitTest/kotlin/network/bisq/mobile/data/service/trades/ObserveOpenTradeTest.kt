@@ -15,7 +15,7 @@ import kotlin.test.assertEquals
 
 /**
  * [observeOpenTrade] is how a trade screen follows the trade of its route: it emits that one trade as
- * the open trades change, and never reads or writes the shared selection.
+ * the open trades change.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ObserveOpenTradeTest {
@@ -96,16 +96,5 @@ class ObserveOpenTradeTest {
             runCurrent()
 
             assertEquals(listOf<TradeItemPresentationModel?>(item), emissions)
-        }
-
-    @Test
-    fun `never selects the trade`() =
-        runTest {
-            val facade = facadeWith(MutableStateFlow(listOf(tradeItem())))
-
-            collect(facade)
-
-            verify(exactly = 0) { facade.selectOpenTrade(any()) }
-            verify(exactly = 0) { facade.selectedTrade }
         }
 }

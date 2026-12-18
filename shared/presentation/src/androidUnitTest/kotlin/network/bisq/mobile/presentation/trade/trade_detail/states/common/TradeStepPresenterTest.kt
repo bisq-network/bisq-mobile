@@ -23,14 +23,13 @@ import kotlin.test.assertTrue
 
 /**
  * The one rule every trade step follows for its trade: the open trade of the id it was built for, never
- * another trade and never the shared selection. Its actions run on that same id, behind one guard rule.
+ * another trade. Its actions run on that same id, behind one guard rule.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class TradeStepPresenterTest : PresentationKoinTestBase() {
     private val mainPresenter: MainPresenter = mockk(relaxed = true)
     private val tradesServiceFacade: TradesServiceFacade = mockk(relaxed = true)
     private val openTradeItems = MutableStateFlow<List<TradeItemPresentationModel>>(emptyList())
-    private val selectedTrade = MutableStateFlow<TradeItemPresentationModel?>(null)
 
     private class TestStepPresenter(
         mainPresenter: MainPresenter,
@@ -52,7 +51,6 @@ class TradeStepPresenterTest : PresentationKoinTestBase() {
 
     private fun createPresenter(): TestStepPresenter {
         every { tradesServiceFacade.openTradeItems } returns openTradeItems
-        every { tradesServiceFacade.selectedTrade } returns selectedTrade
         return TestStepPresenter(mainPresenter, tradesServiceFacade, "trade-a")
     }
 
@@ -100,7 +98,7 @@ class TradeStepPresenterTest : PresentationKoinTestBase() {
         }
 
     @Test
-    fun `ignores other trades and the shared selection`() =
+    fun `ignores other trades`() =
         runTest {
             val tradeA = trade("trade-a")
             openTradeItems.value = listOf(tradeA)
@@ -110,7 +108,6 @@ class TradeStepPresenterTest : PresentationKoinTestBase() {
 
             val tradeB = trade("trade-b")
             openTradeItems.value = listOf(tradeA, tradeB)
-            selectedTrade.value = tradeB
             advanceUntilIdle()
 
             assertSame(tradeA, presenter.shownTrade)
@@ -134,7 +131,7 @@ class TradeStepPresenterTest : PresentationKoinTestBase() {
         }
 
     @Test
-    fun `runTradeAction acts on the step's own trade even after another trade is selected`() =
+    fun `runTradeAction acts on the step's own trade even after another trade opens`() =
         runTest {
             val tradeA = trade("trade-a")
             openTradeItems.value = listOf(tradeA)
@@ -143,7 +140,6 @@ class TradeStepPresenterTest : PresentationKoinTestBase() {
             advanceUntilIdle()
             val tradeB = trade("trade-b")
             openTradeItems.value = listOf(tradeA, tradeB)
-            selectedTrade.value = tradeB
             advanceUntilIdle()
 
             val targets = mutableListOf<String>()

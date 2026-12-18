@@ -116,7 +116,7 @@ class HasTradedWithTest {
     /**
      * On a cold start the open-trades list is empty because the TRADES snapshot has not arrived,
      * not because there are no trades — the check must wait for sync (same contract as
-     * [selectOpenTradeWhenSynced]) instead of under-reporting from a premature read.
+     * [awaitOpenTrade]) instead of under-reporting from a premature read.
      */
     @Test
     fun `an unsynced open-trades list is awaited until the snapshot lands`() =

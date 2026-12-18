@@ -19,11 +19,9 @@ class TradeWaitingStepPresenterTest : PresentationKoinTestBase() {
     private val mainPresenter: MainPresenter = mockk(relaxed = true)
     private val tradesServiceFacade: TradesServiceFacade = mockk(relaxed = true)
     private val openTradeItems = MutableStateFlow<List<TradeItemPresentationModel>>(emptyList())
-    private val selectedTrade = MutableStateFlow<TradeItemPresentationModel?>(null)
 
     private fun createPresenter(tradeId: String = "trade-a"): TradeWaitingStepPresenter {
         every { tradesServiceFacade.openTradeItems } returns openTradeItems
-        every { tradesServiceFacade.selectedTrade } returns selectedTrade
         return TradeWaitingStepPresenter(mainPresenter, tradesServiceFacade, tradeId)
     }
 
@@ -54,7 +52,7 @@ class TradeWaitingStepPresenterTest : PresentationKoinTestBase() {
         }
 
     @Test
-    fun `keeps showing its own trade when another trade is selected`() =
+    fun `keeps showing its own trade when another trade opens`() =
         runTest {
             val tradeA = trade("trade-a")
             openTradeItems.value = listOf(tradeA)
@@ -64,7 +62,6 @@ class TradeWaitingStepPresenterTest : PresentationKoinTestBase() {
 
             val tradeB = trade("trade-b")
             openTradeItems.value = listOf(tradeA, tradeB)
-            selectedTrade.value = tradeB
             advanceUntilIdle()
 
             assertEquals(tradeA, presenter.uiState.value.trade)

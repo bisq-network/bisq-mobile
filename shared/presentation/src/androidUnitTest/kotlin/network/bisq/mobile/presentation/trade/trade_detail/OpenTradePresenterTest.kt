@@ -124,7 +124,7 @@ class OpenTradePresenterTest : PresentationKoinTestBase() {
         runPresenterTest {
             val harness = createTradeDetailsHeaderTestHarness(isSeller = false)
             // The harness pins takeOfferDate far in the past, so an INIT trade is stuck right away.
-            givenOpenTrades(harness.selectedTrade.value!!)
+            givenOpenTrades(harness.trade)
 
             createAndInitializePresenter()
             runCurrent()
@@ -136,9 +136,9 @@ class OpenTradePresenterTest : PresentationKoinTestBase() {
     fun `a trade in INIT within the threshold is not flagged`() =
         runPresenterTest {
             val harness = createTradeDetailsHeaderTestHarness(isSeller = false)
-            val tradeModel = harness.selectedTrade.value!!.bisqEasyTradeModel
+            val tradeModel = harness.trade.bisqEasyTradeModel
             every { tradeModel.takeOfferDate } returns DateUtils.now()
-            givenOpenTrades(harness.selectedTrade.value!!)
+            givenOpenTrades(harness.trade)
 
             createAndInitializePresenter()
             runCurrent()
@@ -183,7 +183,7 @@ class OpenTradePresenterTest : PresentationKoinTestBase() {
     fun `a stuck trade leaving INIT clears the flag`() =
         runPresenterTest {
             val harness = createTradeDetailsHeaderTestHarness(isSeller = false)
-            givenOpenTrades(harness.selectedTrade.value!!)
+            givenOpenTrades(harness.trade)
 
             createAndInitializePresenter()
             runCurrent()
@@ -199,7 +199,7 @@ class OpenTradePresenterTest : PresentationKoinTestBase() {
     fun `unattaching the view resets the flag`() =
         runPresenterTest {
             val harness = createTradeDetailsHeaderTestHarness(isSeller = false)
-            givenOpenTrades(harness.selectedTrade.value!!)
+            givenOpenTrades(harness.trade)
 
             createAndInitializePresenter()
             runCurrent()
@@ -216,7 +216,7 @@ class OpenTradePresenterTest : PresentationKoinTestBase() {
     fun `the aborted box shows exactly for rejected, cancelled and failed trades`() =
         runPresenterTest {
             val harness = createTradeDetailsHeaderTestHarness(isSeller = false)
-            givenOpenTrades(harness.selectedTrade.value!!)
+            givenOpenTrades(harness.trade)
             createAndInitializePresenter()
             runCurrent()
 
@@ -239,7 +239,7 @@ class OpenTradePresenterTest : PresentationKoinTestBase() {
         runPresenterTest {
             val harness = createTradeDetailsHeaderTestHarness(isSeller = false)
             harness.tradeStateFlow.value = BisqEasyTradeStateEnum.REJECTED
-            givenOpenTrades(harness.selectedTrade.value!!)
+            givenOpenTrades(harness.trade)
 
             createAndInitializePresenter()
             runCurrent()
@@ -281,7 +281,7 @@ class OpenTradePresenterTest : PresentationKoinTestBase() {
     fun `opening the chat navigates to the resolved trade's chat`() =
         runPresenterTest {
             val harness = createTradeDetailsHeaderTestHarness(isSeller = false)
-            givenOpenTrades(harness.selectedTrade.value!!)
+            givenOpenTrades(harness.trade)
             createAndInitializePresenter()
             runCurrent()
 

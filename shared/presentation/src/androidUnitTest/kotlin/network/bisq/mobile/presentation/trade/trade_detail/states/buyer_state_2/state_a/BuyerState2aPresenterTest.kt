@@ -33,7 +33,6 @@ class BuyerState2aPresenterTest : PresentationKoinTestBase() {
     private val userProfileServiceFacade: UserProfileServiceFacade = mockk(relaxed = true)
     private val peer: UserProfileVO = mockk(relaxed = true)
     private val paymentAccountData = MutableStateFlow<String?>(ACCOUNT_DATA)
-    private val selectedTrade = MutableStateFlow<TradeItemPresentationModel?>(null)
     private val openTradeItems = MutableStateFlow<List<TradeItemPresentationModel>>(emptyList())
 
     private fun trade(
@@ -55,19 +54,16 @@ class BuyerState2aPresenterTest : PresentationKoinTestBase() {
         isOpen: Boolean = true,
     ): BuyerState2aPresenter {
         val trade1 = trade()
-        selectedTrade.value = trade1
         openTradeItems.value = if (isOpen) listOf(trade1) else emptyList()
-        every { tradesServiceFacade.selectedTrade } returns selectedTrade
         every { tradesServiceFacade.openTradeItems } returns openTradeItems
         coEvery { tradesServiceFacade.isAccountDataBanned("trade-1", ACCOUNT_DATA) } returns isBanned
         return BuyerState2aPresenter(mainPresenter, tradesServiceFacade, userProfileServiceFacade, "trade-1")
     }
 
-    /** Opens and selects another trade while this step shows trade-1. */
-    private fun openAndSelectAnotherTrade() {
+    /** Another trade opens while this step shows trade-1. */
+    private fun openAnotherTrade() {
         val trade2 = trade(MutableStateFlow(OTHER_ACCOUNT_DATA), id = "trade-2")
         openTradeItems.value = openTradeItems.value + trade2
-        selectedTrade.value = trade2
     }
 
     /** A banned trade whose warning was acknowledged and whose cancel failed. */
@@ -261,14 +257,14 @@ class BuyerState2aPresenterTest : PresentationKoinTestBase() {
         }
 
     @Test
-    fun `a selection change after attach keeps the warning of the attached banned trade`() =
+    fun `another trade opening after attach keeps the warning of its own banned trade`() =
         runTest {
             val presenter = givenTrade(isBanned = true)
             coEvery { tradesServiceFacade.isAccountDataBanned(any(), OTHER_ACCOUNT_DATA) } returns false
             presenter.onViewAttached()
             advanceUntilIdle()
 
-            openAndSelectAnotherTrade()
+            openAnotherTrade()
             advanceUntilIdle()
 
             val state = presenter.uiState.value
@@ -304,7 +300,7 @@ class BuyerState2aPresenterTest : PresentationKoinTestBase() {
         }
 
     @Test
-    fun `a selection change before the tap still confirms fiat sent for the attached trade`() =
+    fun `another trade opening before the tap still confirms fiat sent for its own trade`() =
         runTest {
             val presenter = givenTrade()
             coEvery { tradesServiceFacade.isAccountDataBanned(any(), OTHER_ACCOUNT_DATA) } returns false
@@ -312,7 +308,7 @@ class BuyerState2aPresenterTest : PresentationKoinTestBase() {
             presenter.onViewAttached()
             advanceUntilIdle()
 
-            openAndSelectAnotherTrade()
+            openAnotherTrade()
             advanceUntilIdle()
             assertEquals("trade-1", presenter.uiState.value.tradeId)
             assertEquals(ACCOUNT_DATA, presenter.uiState.value.paymentAccountData)
@@ -584,7 +580,7 @@ class BuyerState2aPresenterTest : PresentationKoinTestBase() {
         }
 
     @Test
-    fun `confirm goes to the attached trade when the selection changes during its check`() =
+    fun `confirm goes to its own trade when another trade opens during its check`() =
         runTest {
             val presenter = givenTrade()
             val confirmCheck = CompletableDeferred<Boolean>()
@@ -596,7 +592,7 @@ class BuyerState2aPresenterTest : PresentationKoinTestBase() {
 
             presenter.onAction(BuyerState2aUiAction.OnConfirmFiatSent)
             runCurrent()
-            openAndSelectAnotherTrade()
+            openAnotherTrade()
             advanceUntilIdle()
             confirmCheck.complete(false)
             advanceUntilIdle()
@@ -619,7 +615,7 @@ class BuyerState2aPresenterTest : PresentationKoinTestBase() {
 
             presenter.onAction(BuyerState2aUiAction.OnAcknowledgeBannedWarning)
             presenter.onViewUnattaching()
-            openAndSelectAnotherTrade()
+            openAnotherTrade()
             advanceUntilIdle()
             cancel.complete(Result.success(Unit))
             advanceUntilIdle()

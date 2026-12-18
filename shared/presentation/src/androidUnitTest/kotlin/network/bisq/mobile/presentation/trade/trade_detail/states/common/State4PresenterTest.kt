@@ -59,18 +59,17 @@ class State4PresenterTest : PresentationKoinTestBase() {
 
     private val openTradeItems = MutableStateFlow<List<TradeItemPresentationModel>>(emptyList())
 
-    /** Builds the step for the trade in [selectedTrade], open from the start; an empty one binds to a trade that is not open. */
-    private fun createPresenter(selectedTrade: MutableStateFlow<TradeItemPresentationModel?>): State4Presenter {
-        every { tradesServiceFacade.selectedTrade } returns selectedTrade
+    /** Builds the step for the trade in [shown], open from the start; an empty one binds to a trade that is not open. */
+    private fun createPresenter(shown: MutableStateFlow<TradeItemPresentationModel?>): State4Presenter {
         every { tradesServiceFacade.openTradeItems } returns openTradeItems
-        openTradeItems.value = listOfNotNull(selectedTrade.value)
+        openTradeItems.value = listOfNotNull(shown.value)
         return State4Presenter(
             mainPresenter,
             tradesServiceFacade,
             tradeReadStateRepository,
             shareFileService,
             payoutAddressPrepRepository,
-            tradeId = selectedTrade.value?.tradeId ?: "full-id",
+            tradeId = shown.value?.tradeId ?: "full-id",
             backgroundDispatcher = testDispatcher,
         )
     }
@@ -79,8 +78,8 @@ class State4PresenterTest : PresentationKoinTestBase() {
     fun when_its_trade_arrives_then_uiState_has_trade_and_buyer_labels() =
         runTest {
             val trade = tradeForTests("full-id", "shorty", isSeller = false)
-            val selected = MutableStateFlow<TradeItemPresentationModel?>(null)
-            val presenter = createPresenter(selected)
+            val shown = MutableStateFlow<TradeItemPresentationModel?>(null)
+            val presenter = createPresenter(shown)
 
             presenter.onViewAttached()
             openTradeItems.value = listOf(trade)
@@ -123,8 +122,8 @@ class State4PresenterTest : PresentationKoinTestBase() {
     @Test
     fun onCloseTradeClick_sets_showCloseTradeDialog_true() =
         runTest {
-            val selected = MutableStateFlow<TradeItemPresentationModel?>(null)
-            val presenter = createPresenter(selected)
+            val shown = MutableStateFlow<TradeItemPresentationModel?>(null)
+            val presenter = createPresenter(shown)
             presenter.onViewAttached()
 
             presenter.onAction(State4UiAction.OnCloseTradeClick)
@@ -135,8 +134,8 @@ class State4PresenterTest : PresentationKoinTestBase() {
     @Test
     fun onDismissCloseTrade_sets_showCloseTradeDialog_false() =
         runTest {
-            val selected = MutableStateFlow<TradeItemPresentationModel?>(null)
-            val presenter = createPresenter(selected)
+            val shown = MutableStateFlow<TradeItemPresentationModel?>(null)
+            val presenter = createPresenter(shown)
             presenter.onViewAttached()
             presenter.onAction(State4UiAction.OnCloseTradeClick)
             assertTrue(presenter.uiState.value.showCloseTradeDialog)
@@ -150,8 +149,8 @@ class State4PresenterTest : PresentationKoinTestBase() {
     fun onConfirmCloseTrade_rapidDoubleTap_triggersCloseTradeOnlyOnce() =
         runTest {
             val trade = tradeForTests("t-guard", "sg1")
-            val selected = MutableStateFlow<TradeItemPresentationModel?>(trade)
-            val presenter = createPresenter(selected)
+            val shown = MutableStateFlow<TradeItemPresentationModel?>(trade)
+            val presenter = createPresenter(shown)
             presenter.onViewAttached()
             presenter.onAction(State4UiAction.OnCloseTradeClick)
             coEvery { tradesServiceFacade.closeTrade("t-guard") } coAnswers {
@@ -170,8 +169,8 @@ class State4PresenterTest : PresentationKoinTestBase() {
     fun onConfirmCloseTrade_success_clearsReadState_navigatesBack_and_closes_dialog() =
         runTest {
             val trade = tradeForTests("t-ok", "s1")
-            val selected = MutableStateFlow<TradeItemPresentationModel?>(trade)
-            val presenter = createPresenter(selected)
+            val shown = MutableStateFlow<TradeItemPresentationModel?>(trade)
+            val presenter = createPresenter(shown)
             presenter.onViewAttached()
             presenter.onAction(State4UiAction.OnCloseTradeClick)
             coEvery { tradesServiceFacade.closeTrade("t-ok") } returns Result.success(Unit)
@@ -190,8 +189,8 @@ class State4PresenterTest : PresentationKoinTestBase() {
     fun onConfirmCloseTrade_success_but_clearReadState_throws_showsError_and_still_navigates() =
         runTest {
             val trade = tradeForTests("t-clear-fail", "s3")
-            val selected = MutableStateFlow<TradeItemPresentationModel?>(trade)
-            val presenter = createPresenter(selected)
+            val shown = MutableStateFlow<TradeItemPresentationModel?>(trade)
+            val presenter = createPresenter(shown)
             presenter.onViewAttached()
             presenter.onAction(State4UiAction.OnCloseTradeClick)
             coEvery { tradesServiceFacade.closeTrade("t-clear-fail") } returns Result.success(Unit)
@@ -212,8 +211,8 @@ class State4PresenterTest : PresentationKoinTestBase() {
     fun onConfirmCloseTrade_failure_shows_error_and_closes_dialog() =
         runTest {
             val trade = tradeForTests("t-fail", "s2")
-            val selected = MutableStateFlow<TradeItemPresentationModel?>(trade)
-            val presenter = createPresenter(selected)
+            val shown = MutableStateFlow<TradeItemPresentationModel?>(trade)
+            val presenter = createPresenter(shown)
             presenter.onViewAttached()
             presenter.onAction(State4UiAction.OnCloseTradeClick)
             coEvery { tradesServiceFacade.closeTrade("t-fail") } returns Result.failure(RuntimeException("boom"))
@@ -232,8 +231,8 @@ class State4PresenterTest : PresentationKoinTestBase() {
     fun onConfirmCloseTrade_trade_not_found_shows_translated_text() =
         runTest {
             val trade = tradeForTests("t-gone", "s3")
-            val selected = MutableStateFlow<TradeItemPresentationModel?>(trade)
-            val presenter = createPresenter(selected)
+            val shown = MutableStateFlow<TradeItemPresentationModel?>(trade)
+            val presenter = createPresenter(shown)
             presenter.onViewAttached()
             presenter.onAction(State4UiAction.OnCloseTradeClick)
             coEvery { tradesServiceFacade.closeTrade("t-gone") } returns Result.failure(TradeNotFoundException("t-gone"))
@@ -247,8 +246,8 @@ class State4PresenterTest : PresentationKoinTestBase() {
     @Test
     fun onConfirmCloseTrade_when_trade_missing_sets_error_and_closes_dialog() =
         runTest {
-            val selected = MutableStateFlow<TradeItemPresentationModel?>(null)
-            val presenter = createPresenter(selected)
+            val shown = MutableStateFlow<TradeItemPresentationModel?>(null)
+            val presenter = createPresenter(shown)
             presenter.onViewAttached()
             presenter.onAction(State4UiAction.OnCloseTradeClick)
             assertTrue(presenter.uiState.value.showCloseTradeDialog)
@@ -266,8 +265,8 @@ class State4PresenterTest : PresentationKoinTestBase() {
         runTest {
             val trade = tradeForTests("t-exp", "short99")
             every { trade.formattedBaseAmount } returns "0.01 BTC"
-            val selected = MutableStateFlow<TradeItemPresentationModel?>(trade)
-            val presenter = createPresenter(selected)
+            val shown = MutableStateFlow<TradeItemPresentationModel?>(trade)
+            val presenter = createPresenter(shown)
             presenter.onViewAttached()
             coEvery { shareFileService.shareUtf8TextFile(any(), any(), any()) } returns Result.success(Unit)
 
@@ -281,8 +280,8 @@ class State4PresenterTest : PresentationKoinTestBase() {
     @Test
     fun onExportTradeClick_when_trade_missing_shows_error() =
         runTest {
-            val selected = MutableStateFlow<TradeItemPresentationModel?>(null)
-            val presenter = createPresenter(selected)
+            val shown = MutableStateFlow<TradeItemPresentationModel?>(null)
+            val presenter = createPresenter(shown)
             presenter.onViewAttached()
 
             presenter.onAction(State4UiAction.OnExportTradeClick)
@@ -296,8 +295,8 @@ class State4PresenterTest : PresentationKoinTestBase() {
     fun onExportTradeClick_when_share_fails_shows_error() =
         runTest {
             val trade = tradeForTests("t-bad-share", "sx")
-            val selected = MutableStateFlow<TradeItemPresentationModel?>(trade)
-            val presenter = createPresenter(selected)
+            val shown = MutableStateFlow<TradeItemPresentationModel?>(trade)
+            val presenter = createPresenter(shown)
             presenter.onViewAttached()
             coEvery { shareFileService.shareUtf8TextFile(any(), any(), any()) } returns
                 Result.failure(RuntimeException("share denied"))
@@ -312,8 +311,8 @@ class State4PresenterTest : PresentationKoinTestBase() {
     @Test
     fun onViewUnattaching_resets_showCloseTradeDialog() =
         runTest {
-            val selected = MutableStateFlow<TradeItemPresentationModel?>(null)
-            val presenter = createPresenter(selected)
+            val shown = MutableStateFlow<TradeItemPresentationModel?>(null)
+            val presenter = createPresenter(shown)
             presenter.onViewAttached()
             presenter.onAction(State4UiAction.OnCloseTradeClick)
             assertTrue(presenter.uiState.value.showCloseTradeDialog)
@@ -324,17 +323,17 @@ class State4PresenterTest : PresentationKoinTestBase() {
         }
 
     @Test
-    fun `confirm close targets the trade on screen when tapped, not the selection at resolution`() =
+    fun `confirm close targets the trade on screen when tapped, not another trade opened meanwhile`() =
         runTest {
-            val selected = MutableStateFlow<TradeItemPresentationModel?>(tradeForTests("t-tapped", "s1"))
-            val presenter = createPresenter(selected)
+            val shown = MutableStateFlow<TradeItemPresentationModel?>(tradeForTests("t-tapped", "s1"))
+            val presenter = createPresenter(shown)
             presenter.onViewAttached()
             presenter.onAction(State4UiAction.OnCloseTradeClick)
             coEvery { tradesServiceFacade.closeTrade(any()) } returns Result.success(Unit)
 
             presenter.onAction(State4UiAction.OnConfirmCloseTrade)
-            // Before the launched action runs: a deep link or notification switched the selection.
-            selected.value = tradeForTests("t-other", "s2")
+            // Before the launched action runs: a deep link or notification opened another trade.
+            openTradeItems.value = openTradeItems.value + tradeForTests("t-other", "s2")
 
             coVerify(timeout = 500, exactly = 1) { tradesServiceFacade.closeTrade("t-tapped") }
             coVerify(exactly = 0) { tradesServiceFacade.closeTrade("t-other") }
@@ -343,15 +342,15 @@ class State4PresenterTest : PresentationKoinTestBase() {
         }
 
     @Test
-    fun `confirm close targets the attached trade when the selection changed before the tap`() =
+    fun `confirm close targets its own trade when another trade opened before the tap`() =
         runTest {
-            val selected = MutableStateFlow<TradeItemPresentationModel?>(tradeForTests("t-attached", "s1"))
-            val presenter = createPresenter(selected)
+            val shown = MutableStateFlow<TradeItemPresentationModel?>(tradeForTests("t-attached", "s1"))
+            val presenter = createPresenter(shown)
             presenter.onViewAttached()
             coEvery { tradesServiceFacade.closeTrade(any()) } returns Result.success(Unit)
 
-            // Something else selected another trade while this one is on screen.
-            selected.value = tradeForTests("t-other", "s2")
+            // Another trade opened while this one is on screen.
+            openTradeItems.value = openTradeItems.value + tradeForTests("t-other", "s2")
             presenter.onAction(State4UiAction.OnCloseTradeClick)
             presenter.onAction(State4UiAction.OnConfirmCloseTrade)
 

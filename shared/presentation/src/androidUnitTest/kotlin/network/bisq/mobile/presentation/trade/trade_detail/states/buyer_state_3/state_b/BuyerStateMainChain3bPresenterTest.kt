@@ -25,13 +25,10 @@ class BuyerStateMainChain3bPresenterTest : PresentationKoinTestBase() {
     private val tradesServiceFacade: TradesServiceFacade = mockk(relaxed = true)
     private val explorerServiceFacade: ExplorerServiceFacade = mockk(relaxed = true)
 
-    private val selectedTrade = MutableStateFlow<TradeItemPresentationModel?>(null)
-
     // Empty, as when the trade screen builds its presenters before the open trades have synced.
     private val openTradeItems = MutableStateFlow<List<TradeItemPresentationModel>>(emptyList())
 
     override fun onKoinReady() {
-        every { tradesServiceFacade.selectedTrade } returns selectedTrade
         every { tradesServiceFacade.openTradeItems } returns openTradeItems
         coEvery { explorerServiceFacade.getSelectedBlockExplorer() } returns Result.success("mempool")
     }
@@ -39,7 +36,7 @@ class BuyerStateMainChain3bPresenterTest : PresentationKoinTestBase() {
     private fun createPresenter() = BuyerStateMainChain3bPresenter(mainPresenter, tradesServiceFacade, explorerServiceFacade, "trade-1")
 
     @Test
-    fun `complete trade targets its own trade, not a later selection`() =
+    fun `complete trade targets its own trade, not another trade opened later`() =
         runTest {
             val presenter = createPresenter()
             coEvery { tradesServiceFacade.btcConfirmed(any()) } returns Result.success(Unit)
@@ -48,10 +45,9 @@ class BuyerStateMainChain3bPresenterTest : PresentationKoinTestBase() {
             presenter.onViewAttached()
 
             presenter.onAction(MainChain3bUiAction.OnCompleteTrade)
-            // Before the launched action runs: a deep link or notification opened and selected another trade.
+            // Before the launched action runs: a deep link or notification opened another trade.
             val trade2 = tradeWithId("trade-2")
             openTradeItems.value = listOf(trade1, trade2)
-            selectedTrade.value = trade2
             advanceUntilIdle()
 
             coVerify(exactly = 1) { tradesServiceFacade.btcConfirmed("trade-1") }
@@ -80,7 +76,6 @@ class BuyerStateMainChain3bPresenterTest : PresentationKoinTestBase() {
             coEvery { explorerServiceFacade.requestTx(any(), any()) } returns ExplorerResult(error = "e" to "m")
             val trade2 = tradeWithTx("trade-2", "tx2", "a2", 1000)
             openTradeItems.value = listOf(trade2)
-            selectedTrade.value = trade2
             val presenter = createPresenter()
 
             presenter.onViewAttached()
@@ -122,7 +117,7 @@ class BuyerStateMainChain3bPresenterTest : PresentationKoinTestBase() {
         }
 
     @Test
-    fun `the mempool re-poll looks up its own trade after another trade is selected`() =
+    fun `the mempool re-poll looks up its own trade after another trade opens`() =
         runTest {
             // In the mempool, so it polls once; confirmed on the poll, so it stops.
             coEvery { explorerServiceFacade.requestTx(any(), any()) } returnsMany
@@ -138,7 +133,6 @@ class BuyerStateMainChain3bPresenterTest : PresentationKoinTestBase() {
 
             val trade2 = tradeWithTx("trade-2", "tx2", "a2", 1000)
             openTradeItems.value = listOf(trade1, trade2)
-            selectedTrade.value = trade2
             advanceTimeBy(20_001)
             runCurrent()
 

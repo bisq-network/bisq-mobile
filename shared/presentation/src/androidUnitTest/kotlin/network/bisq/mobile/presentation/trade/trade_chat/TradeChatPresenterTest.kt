@@ -152,15 +152,6 @@ class TradeChatPresenterTest : PresentationKoinTestBase() {
             coVerify(exactly = 0) { tradeChatMessagesServiceFacade.removeChatMessageReaction(any(), any(), any()) }
         }
 
-    /** The chat reads its trade from the route; writing the shared selection would move it under other screens. */
-    @Test
-    fun `opening the chat does not change the shared trade selection`() =
-        runTest {
-            openChatOnTrade()
-
-            verify(exactly = 0) { tradesServiceFacade.selectOpenTrade(any()) }
-        }
-
     @Test
     fun `loading holds while the trade chat messages have not arrived`() =
         runTest {

@@ -20,11 +20,9 @@ import kotlin.test.assertTrue
 class SellerStateLightning3bPresenterTest : PresentationKoinTestBase() {
     private val mainPresenter: MainPresenter = mockk(relaxed = true)
     private val tradesServiceFacade: TradesServiceFacade = mockk(relaxed = true)
-    private val selectedTrade = MutableStateFlow<TradeItemPresentationModel?>(tradeWithId("trade-1"))
     private val openTradeItems = MutableStateFlow(listOf(tradeWithId("trade-1")))
 
     override fun onKoinReady() {
-        every { tradesServiceFacade.selectedTrade } returns selectedTrade
         every { tradesServiceFacade.openTradeItems } returns openTradeItems
     }
 
@@ -72,14 +70,14 @@ class SellerStateLightning3bPresenterTest : PresentationKoinTestBase() {
         }
 
     @Test
-    fun `skip waiting targets the trade on screen when tapped, not the selection at resolution`() =
+    fun `skip waiting targets the trade on screen when tapped, not another trade opened meanwhile`() =
         runTest {
             val presenter = SellerStateLightning3bPresenter(mainPresenter, tradesServiceFacade, "trade-1")
             coEvery { tradesServiceFacade.btcConfirmed(any()) } returns Result.success(Unit)
 
             presenter.onAction(SellerStateLightning3bUiAction.OnSkipWaiting)
-            // Before the launched action runs: a deep link or notification switched the selection.
-            selectedTrade.value = tradeWithId("trade-2")
+            // Before the launched action runs: a deep link or notification opened another trade.
+            openTradeItems.value = openTradeItems.value + tradeWithId("trade-2")
             advanceUntilIdle()
 
             coVerify(exactly = 1) { tradesServiceFacade.btcConfirmed("trade-1") }
@@ -87,12 +85,12 @@ class SellerStateLightning3bPresenterTest : PresentationKoinTestBase() {
         }
 
     @Test
-    fun `skip waiting acts on the trade the step shows when the selection moved on first`() =
+    fun `skip waiting acts on its own trade when another trade opened first`() =
         runTest {
             val presenter = SellerStateLightning3bPresenter(mainPresenter, tradesServiceFacade, "trade-1")
             coEvery { tradesServiceFacade.btcConfirmed(any()) } returns Result.success(Unit)
-            // The selection moved on before the step's view caught up: the step still shows trade-1.
-            selectedTrade.value = tradeWithId("trade-2")
+            // Another trade opened before the step's view caught up: the step still shows trade-1.
+            openTradeItems.value = openTradeItems.value + tradeWithId("trade-2")
 
             presenter.onAction(SellerStateLightning3bUiAction.OnSkipWaiting)
             advanceUntilIdle()

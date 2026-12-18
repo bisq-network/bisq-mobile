@@ -100,9 +100,6 @@ class ClientTradesServiceFacade(
     private val _closedTradesChangeTick = MutableStateFlow(0)
     override val closedTradesChangeTick: StateFlow<Int> = _closedTradesChangeTick.asStateFlow()
 
-    private val _selectedTrade = MutableStateFlow<TradeItemPresentationModel?>(null)
-    override val selectedTrade: StateFlow<TradeItemPresentationModel?> = _selectedTrade.asStateFlow()
-
     // One lane for both trade subscriptions: their handlers share pendingTradeProperties and must not interleave.
     private val tradeUpdatesDispatcher = Dispatchers.Default.limitedParallelism(1)
 
@@ -153,7 +150,6 @@ class ClientTradesServiceFacade(
     override suspend fun clearState() {
         setOpenTradesSynced(false)
         _openTradeItems.value = emptyList()
-        _selectedTrade.value = null
         pendingTradeProperties.clear()
         unmatchedAtLastSnapshot = emptySet()
         setOpenTradesSyncFailed(false)
@@ -224,10 +220,6 @@ class ClientTradesServiceFacade(
             refusal?.let { "refusal=${it.name}" },
         ).joinToString(" ")
 
-    override fun selectOpenTrade(tradeId: String) {
-        _selectedTrade.value = findOpenTradeItemModel(tradeId)
-    }
-
     override suspend fun rejectTrade(
         tradeId: String,
         reason: AnalyticsEvent.Trade.InterruptReason,
@@ -270,9 +262,7 @@ class ClientTradesServiceFacade(
 
     override suspend fun closeTrade(tradeId: String): Result<Unit> =
         onOpenTrade(tradeId) {
-            apiGateway.closeTrade(tradeId).onSuccess {
-                _selectedTrade.update { if (it?.tradeId == tradeId) null else it }
-            }
+            apiGateway.closeTrade(tradeId)
         }
 
     override suspend fun sellerSendsPaymentAccount(
@@ -334,10 +324,6 @@ class ClientTradesServiceFacade(
         if (globalUiManager.notifyIfDemoModeRestricted()) return Result.success(Unit)
         findOpenTrade(tradeId) ?: return Result.failure(TradeNotFoundException(tradeId))
         return action()
-    }
-
-    override fun resetSelectedTradeToNull() {
-        _selectedTrade.value = null
     }
 
     override suspend fun getClosedTradesPaginated(

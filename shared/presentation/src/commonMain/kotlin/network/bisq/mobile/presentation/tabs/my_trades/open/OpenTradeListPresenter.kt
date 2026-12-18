@@ -59,7 +59,6 @@ class OpenTradeListPresenter(
 
     override fun onViewAttached() {
         super.onViewAttached()
-        tradesServiceFacade.resetSelectedTradeToNull()
         _uiState.update { it.copy(isLoading = true) }
         presenterScope.launch {
             val searchKey =
