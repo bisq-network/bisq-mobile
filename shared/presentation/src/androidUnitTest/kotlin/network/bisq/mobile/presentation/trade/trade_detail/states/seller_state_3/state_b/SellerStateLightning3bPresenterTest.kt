@@ -21,15 +21,17 @@ class SellerStateLightning3bPresenterTest : PresentationKoinTestBase() {
     private val mainPresenter: MainPresenter = mockk(relaxed = true)
     private val tradesServiceFacade: TradesServiceFacade = mockk(relaxed = true)
     private val selectedTrade = MutableStateFlow<TradeItemPresentationModel?>(tradeWithId("trade-1"))
+    private val openTradeItems = MutableStateFlow(listOf(tradeWithId("trade-1")))
 
     override fun onKoinReady() {
         every { tradesServiceFacade.selectedTrade } returns selectedTrade
+        every { tradesServiceFacade.openTradeItems } returns openTradeItems
     }
 
     @Test
     fun `rapid double-tap on skipWaiting triggers btcConfirmed only once`() =
         runTest {
-            val presenter = SellerStateLightning3bPresenter(mainPresenter, tradesServiceFacade)
+            val presenter = SellerStateLightning3bPresenter(mainPresenter, tradesServiceFacade, "trade-1")
             coEvery { tradesServiceFacade.btcConfirmed("trade-1") } coAnswers {
                 delay(Long.MAX_VALUE)
                 Result.success(Unit)
@@ -46,7 +48,7 @@ class SellerStateLightning3bPresenterTest : PresentationKoinTestBase() {
     @Test
     fun `complete trade confirms the trade through the same guarded send as skip waiting`() =
         runTest {
-            val presenter = SellerStateLightning3bPresenter(mainPresenter, tradesServiceFacade)
+            val presenter = SellerStateLightning3bPresenter(mainPresenter, tradesServiceFacade, "trade-1")
             coEvery { tradesServiceFacade.btcConfirmed("trade-1") } returns Result.success(Unit)
 
             presenter.onAction(SellerStateLightning3bUiAction.OnCompleteTrade)
@@ -59,7 +61,7 @@ class SellerStateLightning3bPresenterTest : PresentationKoinTestBase() {
     @Test
     fun `skip waiting failure re-enables guard`() =
         runTest {
-            val presenter = SellerStateLightning3bPresenter(mainPresenter, tradesServiceFacade)
+            val presenter = SellerStateLightning3bPresenter(mainPresenter, tradesServiceFacade, "trade-1")
             coEvery { tradesServiceFacade.btcConfirmed("trade-1") } returns
                 Result.failure(RuntimeException("failed"))
 
@@ -72,7 +74,7 @@ class SellerStateLightning3bPresenterTest : PresentationKoinTestBase() {
     @Test
     fun `skip waiting targets the trade on screen when tapped, not the selection at resolution`() =
         runTest {
-            val presenter = SellerStateLightning3bPresenter(mainPresenter, tradesServiceFacade)
+            val presenter = SellerStateLightning3bPresenter(mainPresenter, tradesServiceFacade, "trade-1")
             coEvery { tradesServiceFacade.btcConfirmed(any()) } returns Result.success(Unit)
 
             presenter.onAction(SellerStateLightning3bUiAction.OnSkipWaiting)
@@ -87,7 +89,7 @@ class SellerStateLightning3bPresenterTest : PresentationKoinTestBase() {
     @Test
     fun `skip waiting acts on the trade the step shows when the selection moved on first`() =
         runTest {
-            val presenter = SellerStateLightning3bPresenter(mainPresenter, tradesServiceFacade)
+            val presenter = SellerStateLightning3bPresenter(mainPresenter, tradesServiceFacade, "trade-1")
             coEvery { tradesServiceFacade.btcConfirmed(any()) } returns Result.success(Unit)
             // The selection moved on before the step's view caught up: the step still shows trade-1.
             selectedTrade.value = tradeWithId("trade-2")

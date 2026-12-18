@@ -57,27 +57,33 @@ class State4PresenterTest : PresentationKoinTestBase() {
         }
     }
 
+    private val openTradeItems = MutableStateFlow<List<TradeItemPresentationModel>>(emptyList())
+
+    /** Builds the step for the trade in [selectedTrade], open from the start; an empty one binds to a trade that is not open. */
     private fun createPresenter(selectedTrade: MutableStateFlow<TradeItemPresentationModel?>): State4Presenter {
         every { tradesServiceFacade.selectedTrade } returns selectedTrade
+        every { tradesServiceFacade.openTradeItems } returns openTradeItems
+        openTradeItems.value = listOfNotNull(selectedTrade.value)
         return State4Presenter(
             mainPresenter,
             tradesServiceFacade,
             tradeReadStateRepository,
             shareFileService,
             payoutAddressPrepRepository,
-            testDispatcher,
+            tradeId = selectedTrade.value?.tradeId ?: "full-id",
+            backgroundDispatcher = testDispatcher,
         )
     }
 
     @Test
-    fun when_selectedTrade_emits_then_uiState_has_trade_and_buyer_labels() =
+    fun when_its_trade_arrives_then_uiState_has_trade_and_buyer_labels() =
         runTest {
             val trade = tradeForTests("full-id", "shorty", isSeller = false)
             val selected = MutableStateFlow<TradeItemPresentationModel?>(null)
             val presenter = createPresenter(selected)
 
             presenter.onViewAttached()
-            selected.value = trade
+            openTradeItems.value = listOf(trade)
 
             assertEquals(trade, presenter.uiState.value.trade)
             assertEquals("bisqEasy.tradeCompleted.header.myDirection.buyer".i18n(), presenter.uiState.value.myDirectionLabel)

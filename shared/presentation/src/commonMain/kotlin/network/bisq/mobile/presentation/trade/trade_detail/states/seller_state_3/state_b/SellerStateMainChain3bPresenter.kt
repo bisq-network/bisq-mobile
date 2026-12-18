@@ -9,10 +9,12 @@ class SellerStateMainChain3bPresenter(
     mainPresenter: MainPresenter,
     tradesServiceFacade: TradesServiceFacade,
     explorerServiceFacade: ExplorerServiceFacade,
+    tradeId: String,
 ) : BaseTradeStateMainChain3bPresenter(
         mainPresenter,
         tradesServiceFacade,
         explorerServiceFacade,
+        tradeId,
     ) {
     // This class is now a placeholder for any future Seller-specific logic.
 }

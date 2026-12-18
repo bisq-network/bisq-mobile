@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import network.bisq.mobile.data.replicated.presentation.open_trades.TradeItemPresentationModel
 import network.bisq.mobile.data.service.trades.TradesServiceFacade
@@ -38,6 +39,20 @@ abstract class TradeStepPresenter(
         super.onViewAttached()
         presenterScope.launch {
             tradesServiceFacade.observeOpenTrade(tradeId).filterNotNull().collect { _trade.value = it }
+        }
+    }
+
+    /**
+     * Runs [block] once with this step's trade: at once when it is already known, which it is whenever the
+     * step was built after the open trades synced, else once it arrives. For the setup a step does with its
+     * trade when it attaches; call it from [onViewAttached] after `super`.
+     */
+    protected fun whenTradeAvailable(block: (TradeItemPresentationModel) -> Unit) {
+        val known = trade.value
+        if (known != null) {
+            block(known)
+        } else {
+            presenterScope.launch { block(trade.filterNotNull().first()) }
         }
     }
 

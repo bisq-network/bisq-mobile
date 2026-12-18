@@ -35,17 +35,19 @@ class BuyerState1aPresenterTest : PresentationKoinTestBase() {
     private val mainPresenter: MainPresenter = mockk(relaxed = true)
     private val tradesServiceFacade: TradesServiceFacade = mockk(relaxed = true)
     private val selectedTrade = MutableStateFlow<TradeItemPresentationModel?>(tradeWithId("trade-1"))
+    private val openTradeItems = MutableStateFlow(listOf(tradeWithId("trade-1")))
     private val payoutAddressPrepRepository = FakePayoutAddressPrepRepository()
 
     override fun onKoinReady() {
         every { tradesServiceFacade.selectedTrade } returns selectedTrade
+        every { tradesServiceFacade.openTradeItems } returns openTradeItems
         I18nSupport.initialize("en")
     }
 
     @Test
     fun `rapid double-tap on sendBitcoinPaymentData triggers buyerSendBitcoinPaymentData only once`() =
         runTest {
-            val presenter = BuyerState1aPresenter(mainPresenter, tradesServiceFacade, payoutAddressPrepRepository)
+            val presenter = BuyerState1aPresenter(mainPresenter, tradesServiceFacade, payoutAddressPrepRepository, "trade-1")
             presenter.onViewAttached()
             presenter.onAction(BuyerState1aUiAction.OnPaymentDataInput("bc1qexampleaddress", isValid = true))
             coEvery { tradesServiceFacade.buyerSendBitcoinPaymentData("trade-1", any()) } coAnswers {
@@ -64,7 +66,7 @@ class BuyerState1aPresenterTest : PresentationKoinTestBase() {
     @Test
     fun `over-protocol-length address is hard-blocked without offering proceed anyway`() =
         runTest {
-            val presenter = BuyerState1aPresenter(mainPresenter, tradesServiceFacade, payoutAddressPrepRepository)
+            val presenter = BuyerState1aPresenter(mainPresenter, tradesServiceFacade, payoutAddressPrepRepository, "trade-1")
             presenter.onViewAttached()
             // 63 chars: one over bisq2's BitcoinAddressValidation.MAX_LENGTH — the peer's
             // BisqEasyBtcAddressMessageHandler would reject it unconditionally.
@@ -80,7 +82,7 @@ class BuyerState1aPresenterTest : PresentationKoinTestBase() {
     @Test
     fun `over-protocol-length address is blocked even on the proceed-anyway path`() =
         runTest {
-            val presenter = BuyerState1aPresenter(mainPresenter, tradesServiceFacade, payoutAddressPrepRepository)
+            val presenter = BuyerState1aPresenter(mainPresenter, tradesServiceFacade, payoutAddressPrepRepository, "trade-1")
             presenter.onViewAttached()
             presenter.onAction(BuyerState1aUiAction.OnPaymentDataInput("bc1q" + "x".repeat(59), isValid = false))
 
@@ -93,7 +95,7 @@ class BuyerState1aPresenterTest : PresentationKoinTestBase() {
     @Test
     fun `invalid address within protocol length still offers the proceed-anyway dialog`() =
         runTest {
-            val presenter = BuyerState1aPresenter(mainPresenter, tradesServiceFacade, payoutAddressPrepRepository)
+            val presenter = BuyerState1aPresenter(mainPresenter, tradesServiceFacade, payoutAddressPrepRepository, "trade-1")
             presenter.onViewAttached()
             presenter.onAction(BuyerState1aUiAction.OnPaymentDataInput("not-a-real-address", isValid = false))
 
@@ -107,7 +109,7 @@ class BuyerState1aPresenterTest : PresentationKoinTestBase() {
     @Test
     fun `failure path re-enables send button for retry`() =
         runTest {
-            val presenter = BuyerState1aPresenter(mainPresenter, tradesServiceFacade, payoutAddressPrepRepository)
+            val presenter = BuyerState1aPresenter(mainPresenter, tradesServiceFacade, payoutAddressPrepRepository, "trade-1")
             presenter.onViewAttached()
             presenter.onAction(BuyerState1aUiAction.OnPaymentDataInput("bc1qexampleaddress", isValid = true))
             coEvery { tradesServiceFacade.buyerSendBitcoinPaymentData("trade-1", any()) } returns
@@ -367,9 +369,9 @@ class BuyerState1aPresenterTest : PresentationKoinTestBase() {
         every { trade.bitcoinSettlementMethod } returns settlementMethod
         every { trade.baseAmount } returns tradeAmountSats
         every { trade.baseAmountWithCode } returns "0.0025 BTC"
-        every { tradesServiceFacade.selectedTrade } returns MutableStateFlow(trade)
+        openTradeItems.value = listOf(trade)
 
-        val presenter = BuyerState1aPresenter(mainPresenter, tradesServiceFacade, payoutAddressPrepRepository)
+        val presenter = BuyerState1aPresenter(mainPresenter, tradesServiceFacade, payoutAddressPrepRepository, "trade-1")
         presenter.onViewAttached()
         advanceUntilIdle()
         return presenter
@@ -378,7 +380,7 @@ class BuyerState1aPresenterTest : PresentationKoinTestBase() {
     @Test
     fun `send bitcoin payment data targets the trade on screen when tapped, not the selection at resolution`() =
         runTest {
-            val presenter = BuyerState1aPresenter(mainPresenter, tradesServiceFacade, payoutAddressPrepRepository)
+            val presenter = BuyerState1aPresenter(mainPresenter, tradesServiceFacade, payoutAddressPrepRepository, "trade-1")
             presenter.onViewAttached()
             presenter.onAction(BuyerState1aUiAction.OnPaymentDataInput("bc1qexampleaddress", isValid = true))
             coEvery { tradesServiceFacade.buyerSendBitcoinPaymentData(any(), any()) } returns Result.success(Unit)
@@ -395,7 +397,7 @@ class BuyerState1aPresenterTest : PresentationKoinTestBase() {
     @Test
     fun `send bitcoin payment data targets the attached trade when the selection changed before the tap`() =
         runTest {
-            val presenter = BuyerState1aPresenter(mainPresenter, tradesServiceFacade, payoutAddressPrepRepository)
+            val presenter = BuyerState1aPresenter(mainPresenter, tradesServiceFacade, payoutAddressPrepRepository, "trade-1")
             presenter.onViewAttached()
             advanceUntilIdle()
             presenter.onAction(BuyerState1aUiAction.OnPaymentDataInput("bc1qexampleaddress", isValid = true))

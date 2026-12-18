@@ -21,15 +21,17 @@ class SellerState2bPresenterTest : PresentationKoinTestBase() {
     private val mainPresenter: MainPresenter = mockk(relaxed = true)
     private val tradesServiceFacade: TradesServiceFacade = mockk(relaxed = true)
     private val selectedTrade = MutableStateFlow<TradeItemPresentationModel?>(tradeWithId("trade-1"))
+    private val openTradeItems = MutableStateFlow(listOf(tradeWithId("trade-1")))
 
     override fun onKoinReady() {
         every { tradesServiceFacade.selectedTrade } returns selectedTrade
+        every { tradesServiceFacade.openTradeItems } returns openTradeItems
     }
 
     @Test
     fun `rapid double-tap on onConfirmFiatReceipt triggers sellerConfirmFiatReceipt only once`() =
         runTest {
-            val presenter = SellerState2bPresenter(mainPresenter, tradesServiceFacade)
+            val presenter = SellerState2bPresenter(mainPresenter, tradesServiceFacade, "trade-1")
             coEvery { tradesServiceFacade.sellerConfirmFiatReceipt("trade-1") } coAnswers {
                 delay(Long.MAX_VALUE)
                 Result.success(Unit)
@@ -46,7 +48,7 @@ class SellerState2bPresenterTest : PresentationKoinTestBase() {
     @Test
     fun `confirm fiat receipt failure re-enables guard`() =
         runTest {
-            val presenter = SellerState2bPresenter(mainPresenter, tradesServiceFacade)
+            val presenter = SellerState2bPresenter(mainPresenter, tradesServiceFacade, "trade-1")
             coEvery { tradesServiceFacade.sellerConfirmFiatReceipt("trade-1") } returns
                 Result.failure(RuntimeException("failed"))
 
@@ -59,7 +61,7 @@ class SellerState2bPresenterTest : PresentationKoinTestBase() {
     @Test
     fun `confirm fiat receipt targets the trade on screen when tapped, not the selection at resolution`() =
         runTest {
-            val presenter = SellerState2bPresenter(mainPresenter, tradesServiceFacade)
+            val presenter = SellerState2bPresenter(mainPresenter, tradesServiceFacade, "trade-1")
             coEvery { tradesServiceFacade.sellerConfirmFiatReceipt(any()) } returns Result.success(Unit)
 
             presenter.onAction(SellerState2bUiAction.OnConfirmFiatReceipt)
@@ -74,7 +76,7 @@ class SellerState2bPresenterTest : PresentationKoinTestBase() {
     @Test
     fun `confirm fiat receipt acts on the trade the step shows when the selection moved on first`() =
         runTest {
-            val presenter = SellerState2bPresenter(mainPresenter, tradesServiceFacade)
+            val presenter = SellerState2bPresenter(mainPresenter, tradesServiceFacade, "trade-1")
             coEvery { tradesServiceFacade.sellerConfirmFiatReceipt(any()) } returns Result.success(Unit)
             // The selection moved on before the step's view caught up: the step still shows trade-1.
             selectedTrade.value = tradeWithId("trade-2")

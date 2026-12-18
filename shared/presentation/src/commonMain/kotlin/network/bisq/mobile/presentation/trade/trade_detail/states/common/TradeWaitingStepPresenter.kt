@@ -6,7 +6,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import network.bisq.mobile.data.service.trades.TradesServiceFacade
-import network.bisq.mobile.presentation.common.ui.base.BasePresenter
 import network.bisq.mobile.presentation.main.MainPresenter
 
 /**
@@ -15,15 +14,16 @@ import network.bisq.mobile.presentation.main.MainPresenter
  */
 class TradeWaitingStepPresenter(
     mainPresenter: MainPresenter,
-    private val tradesServiceFacade: TradesServiceFacade,
-) : BasePresenter(mainPresenter) {
-    private val _uiState = MutableStateFlow(TradeWaitingStepUiState(trade = tradesServiceFacade.selectedTrade.value))
+    tradesServiceFacade: TradesServiceFacade,
+    tradeId: String,
+) : TradeStepPresenter(mainPresenter, tradesServiceFacade, tradeId) {
+    private val _uiState = MutableStateFlow(TradeWaitingStepUiState(trade = trade.value))
     val uiState: StateFlow<TradeWaitingStepUiState> = _uiState.asStateFlow()
 
     override fun onViewAttached() {
         super.onViewAttached()
         presenterScope.launch {
-            tradesServiceFacade.selectedTrade.collect { trade -> _uiState.update { it.copy(trade = trade) } }
+            trade.collect { trade -> _uiState.update { it.copy(trade = trade) } }
         }
     }
 }

@@ -26,10 +26,12 @@ class SellerState1PresenterTest : PresentationKoinTestBase() {
     private val mainPresenter: MainPresenter = mockk(relaxed = true)
     private val tradesServiceFacade: TradesServiceFacade = mockk(relaxed = true)
     private val selectedTrade = MutableStateFlow<TradeItemPresentationModel?>(tradeWithId("trade-1"))
+    private val openTradeItems = MutableStateFlow(listOf(tradeWithId("trade-1")))
     private val userDefinedAccountsServiceFacade: UserDefinedAccountsServiceFacade = mockk(relaxed = true)
 
     override fun onKoinReady() {
         every { tradesServiceFacade.selectedTrade } returns selectedTrade
+        every { tradesServiceFacade.openTradeItems } returns openTradeItems
         coEvery { userDefinedAccountsServiceFacade.getAccounts() } returns Result.success(emptyList())
     }
 
@@ -41,6 +43,7 @@ class SellerState1PresenterTest : PresentationKoinTestBase() {
                     mainPresenter,
                     tradesServiceFacade,
                     userDefinedAccountsServiceFacade,
+                    "trade-1",
                 )
             presenter.onViewAttached()
             presenter.onAction(SellerState1UiAction.OnPaymentDataInput("IBAN DE89370400440532013000"))
@@ -65,6 +68,7 @@ class SellerState1PresenterTest : PresentationKoinTestBase() {
                     mainPresenter,
                     tradesServiceFacade,
                     userDefinedAccountsServiceFacade,
+                    "trade-1",
                 )
             presenter.onViewAttached()
             presenter.onAction(SellerState1UiAction.OnPaymentDataInput("IBAN DE89370400440532013000"))
@@ -80,7 +84,7 @@ class SellerState1PresenterTest : PresentationKoinTestBase() {
     @Test
     fun `a send cancelled by a detach re-enables the button`() =
         runTest {
-            val presenter = SellerState1Presenter(mainPresenter, tradesServiceFacade, userDefinedAccountsServiceFacade)
+            val presenter = SellerState1Presenter(mainPresenter, tradesServiceFacade, userDefinedAccountsServiceFacade, "trade-1")
             presenter.onViewAttached()
             presenter.onAction(SellerState1UiAction.OnPaymentDataInput("IBAN DE89370400440532013000"))
             coEvery { tradesServiceFacade.sellerSendsPaymentAccount("trade-1", any()) } coAnswers {
@@ -99,7 +103,7 @@ class SellerState1PresenterTest : PresentationKoinTestBase() {
     @Test
     fun `send payment data targets the trade on screen when tapped, not the selection at resolution`() =
         runTest {
-            val presenter = SellerState1Presenter(mainPresenter, tradesServiceFacade, userDefinedAccountsServiceFacade)
+            val presenter = SellerState1Presenter(mainPresenter, tradesServiceFacade, userDefinedAccountsServiceFacade, "trade-1")
             presenter.onViewAttached()
             presenter.onAction(SellerState1UiAction.OnPaymentDataInput("IBAN DE89370400440532013000"))
             coEvery { tradesServiceFacade.sellerSendsPaymentAccount(any(), any()) } returns Result.success(Unit)
@@ -122,7 +126,7 @@ class SellerState1PresenterTest : PresentationKoinTestBase() {
                     accountPayload = UserDefinedFiatAccountPayload(accountData = "IBAN DE89", paymentMethodName = "SEPA"),
                 )
             coEvery { userDefinedAccountsServiceFacade.getAccounts() } returns Result.success(listOf(account, account.copy(accountName = "Other")))
-            val presenter = SellerState1Presenter(mainPresenter, tradesServiceFacade, userDefinedAccountsServiceFacade)
+            val presenter = SellerState1Presenter(mainPresenter, tradesServiceFacade, userDefinedAccountsServiceFacade, "trade-1")
             presenter.onViewAttached()
             advanceUntilIdle()
 
@@ -136,7 +140,7 @@ class SellerState1PresenterTest : PresentationKoinTestBase() {
     @Test
     fun `selecting an index outside the accounts changes nothing`() =
         runTest {
-            val presenter = SellerState1Presenter(mainPresenter, tradesServiceFacade, userDefinedAccountsServiceFacade)
+            val presenter = SellerState1Presenter(mainPresenter, tradesServiceFacade, userDefinedAccountsServiceFacade, "trade-1")
             presenter.onViewAttached()
             advanceUntilIdle()
 

@@ -5,13 +5,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import network.bisq.mobile.data.service.trades.TradesServiceFacade
-import network.bisq.mobile.presentation.common.ui.base.BasePresenter
 import network.bisq.mobile.presentation.main.MainPresenter
+import network.bisq.mobile.presentation.trade.trade_detail.states.common.TradeStepPresenter
 
 class SellerState3aPresenter(
     mainPresenter: MainPresenter,
-    private val tradesServiceFacade: TradesServiceFacade,
-) : BasePresenter(mainPresenter) {
+    tradesServiceFacade: TradesServiceFacade,
+    tradeId: String,
+) : TradeStepPresenter(mainPresenter, tradesServiceFacade, tradeId) {
     private val _uiState = MutableStateFlow(SellerState3aUiState())
     val uiState: StateFlow<SellerState3aUiState> = _uiState.asStateFlow()
 
@@ -20,10 +21,10 @@ class SellerState3aPresenter(
 
     override fun onViewAttached() {
         super.onViewAttached()
-        require(tradesServiceFacade.selectedTrade.value != null)
-        val openTradeItemModel = tradesServiceFacade.selectedTrade.value!!
-        val paymentMethod = openTradeItemModel.bisqEasyTradeModel.contract.baseSidePaymentMethodSpec.paymentMethod
-        _uiState.update { it.copy(trade = openTradeItemModel, isLightning = paymentMethod == "LN") }
+        whenTradeAvailable { trade ->
+            val paymentMethod = trade.bisqEasyTradeModel.contract.baseSidePaymentMethodSpec.paymentMethod
+            _uiState.update { it.copy(trade = trade, isLightning = paymentMethod == "LN") }
+        }
     }
 
     fun onAction(action: SellerState3aUiAction) {
@@ -77,18 +78,11 @@ class SellerState3aPresenter(
             setShowInvalidAddressDialog(true)
             return
         }
-        val tradeId = _uiState.value.trade?.tradeId ?: return
-
-        guardedSuspendAction(
-            _isConfirmSendEnabled,
-            "confirmSend",
-            reEnableGuardOnComplete = false,
-        ) {
+        runTradeAction(_isConfirmSendEnabled, "confirmSend") { tradeId ->
             setShowInvalidAddressDialog(false)
             tradesServiceFacade
                 .sellerConfirmBtcSent(tradeId, _uiState.value.paymentProof)
                 .onFailure { exception ->
-                    _isConfirmSendEnabled.value = true
                     // TODO: Display error to user (e.g., via snackbar or error dialog) ?
                     log.e(exception) { "Failed to confirm BTC sent" }
                 }

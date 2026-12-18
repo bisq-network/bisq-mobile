@@ -11,7 +11,6 @@ import network.bisq.mobile.data.replicated.presentation.open_trades.TradeItemPre
 import network.bisq.mobile.data.service.trades.TradesServiceFacade
 import network.bisq.mobile.domain.repository.PayoutAddressPrepRepository
 import network.bisq.mobile.i18n.i18n
-import network.bisq.mobile.presentation.common.ui.base.BasePresenter
 import network.bisq.mobile.presentation.common.ui.components.molecules.inputfield.BitcoinLnAddressFieldType
 import network.bisq.mobile.presentation.common.ui.components.organisms.SnackbarType
 import network.bisq.mobile.presentation.common.ui.navigation.NavRoute
@@ -19,12 +18,14 @@ import network.bisq.mobile.presentation.common.ui.utils.BitcoinAddressValidation
 import network.bisq.mobile.presentation.common.ui.utils.BitcoinLightningNormalization
 import network.bisq.mobile.presentation.common.ui.utils.LightningInvoiceValidation
 import network.bisq.mobile.presentation.main.MainPresenter
+import network.bisq.mobile.presentation.trade.trade_detail.states.common.TradeStepPresenter
 
 class BuyerState1aPresenter(
     mainPresenter: MainPresenter,
-    private val tradesServiceFacade: TradesServiceFacade,
+    tradesServiceFacade: TradesServiceFacade,
     private val payoutAddressPrepRepository: PayoutAddressPrepRepository,
-) : BasePresenter(mainPresenter) {
+    tradeId: String,
+) : TradeStepPresenter(mainPresenter, tradesServiceFacade, tradeId) {
     private val _uiState = MutableStateFlow(BuyerState1aUiState())
     val uiState: StateFlow<BuyerState1aUiState> = _uiState.asStateFlow()
 
@@ -42,15 +43,12 @@ class BuyerState1aPresenter(
     // The trade amount the data may request, from the same trade as the amount shown in the warning
     private var tradeAmountInSatoshi: Long? = null
 
-    // The trade this step acts on: the one selected when it attached, which is the trade on screen.
-    // The address typed or prefilled here belongs to it, never to a trade selected later.
-    private var attachedTrade: TradeItemPresentationModel? = null
-
     override fun onViewAttached() {
         super.onViewAttached()
-        require(tradesServiceFacade.selectedTrade.value != null)
-        val openTradeItemModel = tradesServiceFacade.selectedTrade.value!!
-        attachedTrade = openTradeItemModel
+        whenTradeAvailable(::setUpForTrade)
+    }
+
+    private fun setUpForTrade(openTradeItemModel: TradeItemPresentationModel) {
         val paymentMethod =
             openTradeItemModel.bisqEasyTradeModel.contract.baseSidePaymentMethodSpec.paymentMethod
         tradeAmountInSatoshi = openTradeItemModel.baseAmount
@@ -172,13 +170,10 @@ class BuyerState1aPresenter(
             showOtherAmountWarning()
             return
         }
-        val tradeId = attachedTrade?.tradeId ?: return
+        // Not before the step is set up for its trade: the amount check needs the trade's amount.
+        if (tradeAmountInSatoshi == null) return
 
-        guardedSuspendAction(
-            _isSendBitcoinPaymentDataEnabled,
-            "sendBitcoinPaymentData",
-            reEnableGuardOnComplete = false,
-        ) {
+        runTradeAction(_isSendBitcoinPaymentDataEnabled, "sendBitcoinPaymentData") { tradeId ->
             _uiState.update { it.copy(showInvalidAddressDialog = false) }
             tradesServiceFacade
                 .buyerSendBitcoinPaymentData(tradeId, paymentData)
@@ -193,7 +188,6 @@ class BuyerState1aPresenter(
                 }.onFailure { exception ->
                     // Our check mirrors bisq2's; if they ever differ, the node's rejection still gets the same warning.
                     if (isOtherAmountRejection(exception)) showOtherAmountWarning() else handleError(exception)
-                    _isSendBitcoinPaymentDataEnabled.value = true
                 }
         }
     }

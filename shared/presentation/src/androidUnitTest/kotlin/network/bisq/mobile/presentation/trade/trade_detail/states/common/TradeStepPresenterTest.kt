@@ -38,6 +38,8 @@ class TradeStepPresenterTest : PresentationKoinTestBase() {
         val isActionEnabled = MutableStateFlow(true)
 
         fun act(action: suspend (String) -> Result<Unit>): Job? = runTradeAction(isActionEnabled, "act", action)
+
+        fun onTradeAvailable(block: (TradeItemPresentationModel) -> Unit) = whenTradeAvailable(block)
     }
 
     private fun createPresenter(): TestStepPresenter {
@@ -217,6 +219,41 @@ class TradeStepPresenterTest : PresentationKoinTestBase() {
 
             assertNull(second)
             assertEquals(1, calls)
+        }
+
+    @Test
+    fun `whenTradeAvailable runs at once when its trade is already known`() =
+        runTest {
+            val tradeA = trade("trade-a")
+            openTradeItems.value = listOf(tradeA)
+            val presenter = createPresenter()
+            presenter.onViewAttached()
+            val received = mutableListOf<TradeItemPresentationModel>()
+
+            presenter.onTradeAvailable { received.add(it) }
+
+            assertEquals(listOf(tradeA), received)
+            presenter.onViewUnattaching()
+        }
+
+    @Test
+    fun `whenTradeAvailable runs once when its trade arrives later`() =
+        runTest {
+            val presenter = createPresenter()
+            presenter.onViewAttached()
+            val received = mutableListOf<TradeItemPresentationModel>()
+            presenter.onTradeAvailable { received.add(it) }
+            advanceUntilIdle()
+            assertEquals(emptyList(), received)
+
+            val tradeA = trade("trade-a")
+            openTradeItems.value = listOf(tradeA)
+            advanceUntilIdle()
+            openTradeItems.value = listOf(trade("trade-a"))
+            advanceUntilIdle()
+
+            assertEquals(listOf(tradeA), received)
+            presenter.onViewUnattaching()
         }
 
     private fun trade(id: String): TradeItemPresentationModel = mockk(relaxed = true) { every { tradeId } returns id }

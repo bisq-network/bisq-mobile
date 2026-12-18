@@ -83,16 +83,17 @@ class OpenTradeScreenTradeSwitchUiTest : PresentationKoinComposeTestBase() {
         listOf(
             module {
                 single<ITopBarPresenter> { PreviewTopBarPresenter() }
-                // Factories, as in production: a screen rebuilt for another trade gets new presenters, and
-                // these fields follow the latest one.
-                factory {
+                // Factories taking the route's trade id, as in production: a screen rebuilt for another trade
+                // gets new presenters, and these fields follow the latest one.
+                factory { params ->
+                    val tradeId: String = params.get()
                     OpenTradePresenter(
                         mainPresenter,
                         mockk<TradeReadStateRepository>(relaxed = true),
                         tradesServiceFacade,
                         userProfileServiceFacade,
                         testCommunityHubService(enabled = setOf(CommunitySegment.DISCUSSIONS)),
-                        TradeFlowPresenter(mainPresenter, tradesServiceFacade, tradeStatesProvider()),
+                        TradeFlowPresenter(mainPresenter, tradesServiceFacade, tradeId, tradeStatesProvider(tradeId)),
                     ).also { openTradePresenter = it }
                 }
                 factory {
@@ -151,12 +152,12 @@ class OpenTradeScreenTradeSwitchUiTest : PresentationKoinComposeTestBase() {
     }
 
     /**
-     * Step presenters are stubs, except the display-only ones that follow the selected trade: these tests are about which trade the screen and its flow are bound to,
-     * not what a step renders. Each step stub shows the trade its pane is handed.
+     * Step presenters are stubs, except the display-only ones bound to the route's trade: these tests are about which trade the screen and its flow are bound to,
+     * not what a step renders.
      */
-    private fun tradeStatesProvider(): TradeStatesProvider {
-        val buyerState2b = TradeWaitingStepPresenter(mainPresenter, tradesServiceFacade)
-        val buyerState3a = TradeWaitingStepPresenter(mainPresenter, tradesServiceFacade)
+    private fun tradeStatesProvider(tradeId: String): TradeStatesProvider {
+        val buyerState2b = TradeWaitingStepPresenter(mainPresenter, tradesServiceFacade, tradeId)
+        val buyerState3a = TradeWaitingStepPresenter(mainPresenter, tradesServiceFacade, tradeId)
         val buyerState1a = mockk<BuyerState1aPresenter>(relaxed = true)
         every { buyerState1a.uiState } returns MutableStateFlow(BuyerState1aUiState())
         val sellerState3a = mockk<SellerState3aPresenter>(relaxed = true)
