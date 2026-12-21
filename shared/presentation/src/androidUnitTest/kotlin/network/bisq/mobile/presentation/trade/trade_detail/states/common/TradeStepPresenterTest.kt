@@ -8,6 +8,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.withTimeout
 import network.bisq.mobile.data.replicated.presentation.open_trades.TradeItemPresentationModel
 import network.bisq.mobile.data.service.trades.TradesServiceFacade
 import network.bisq.mobile.i18n.i18n
@@ -206,6 +207,19 @@ class TradeStepPresenterTest : PresentationKoinTestBase() {
             advanceUntilIdle()
 
             verify(exactly = 1) { globalUiManager.showSnackbar("mobile.error.generic".i18n(), SnackbarType.ERROR, any(), any()) }
+        }
+
+    /** A timeout throws a CancellationException, but the request failed: nothing cancelled the action itself. */
+    @Test
+    fun `runTradeAction shows a timed out request to the user and enables the action again`() =
+        runTest {
+            val presenter = createPresenter()
+
+            presenter.act { withTimeout(1_000) { awaitCancellation() } }
+            advanceUntilIdle()
+
+            assertTrue(presenter.isActionEnabled.value)
+            verify(exactly = 1) { globalUiManager.showSnackbar("mobile.error.requestTimedOut".i18n(), SnackbarType.ERROR, any(), any()) }
         }
 
     @Test

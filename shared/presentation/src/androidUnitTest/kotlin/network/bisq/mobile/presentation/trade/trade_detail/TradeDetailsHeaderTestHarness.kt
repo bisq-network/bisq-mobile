@@ -14,6 +14,7 @@ import network.bisq.mobile.data.replicated.offer.price.spec.FixPriceSpecVO
 import network.bisq.mobile.data.replicated.presentation.open_trades.TradeItemPresentationModel
 import network.bisq.mobile.data.replicated.security.keys.PubKeyVO
 import network.bisq.mobile.data.replicated.security.keys.PublicKeyVO
+import network.bisq.mobile.data.replicated.trade.TradeRoleEnum
 import network.bisq.mobile.data.replicated.trade.bisq_easy.BisqEasyTradeModel
 import network.bisq.mobile.data.replicated.trade.bisq_easy.BisqEasyTradePartyVO
 import network.bisq.mobile.data.replicated.trade.bisq_easy.protocol.BisqEasyTradeStateEnum
@@ -41,6 +42,7 @@ internal fun createTradeDetailsHeaderTestHarness(isSeller: Boolean): TradeDetail
 
     val tradeModel = mockk<BisqEasyTradeModel>(relaxed = true)
     every { tradeModel.isSeller } returns isSeller
+    every { tradeModel.tradeRole } returns if (isSeller) TradeRoleEnum.SELLER_AS_TAKER else TradeRoleEnum.BUYER_AS_TAKER
     every { tradeModel.tradeState } returns tradeStateFlow
     every { tradeModel.takeOfferDate } returns 1_000_000L
     every { tradeModel.paymentProof } returns paymentProofFlow

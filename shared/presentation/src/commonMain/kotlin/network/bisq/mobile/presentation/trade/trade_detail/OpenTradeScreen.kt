@@ -68,7 +68,7 @@ fun OpenTradeScreen(tradeId: String) {
 @Composable
 private fun OpenTradeContent(tradeId: String) {
     val presenter: OpenTradePresenter = koinInject { parametersOf(tradeId) }
-    val headerPresenter: TradeDetailsHeaderPresenter = koinInject { parametersOf(tradeId) }
+    val headerPresenter = presenter.headerPresenter
     val buyerState1aPresenter = presenter.tradeFlowPresenter.tradeStatesProvider.buyerState1aPresenter
     val sellerState3aPresenter = presenter.tradeFlowPresenter.tradeStatesProvider.sellerState3aPresenter
     val state4Presenter = presenter.tradeFlowPresenter.state4Presenter
@@ -189,7 +189,7 @@ private fun OpenTradeContent(tradeId: String) {
                     if (uiState.isTradeAbortedBoxVisible) {
                         BisqGap.V2()
                         InterruptedTradePane(
-                            tradeId = tradeId,
+                            presenter = presenter.interruptedTradePresenter,
                             showSupportChannel = uiState.isSupportChannelAvailable,
                             onOpenSupportChannel = { presenter.onAction(OpenTradeUiAction.OnOpenSupportChannel) },
                         )

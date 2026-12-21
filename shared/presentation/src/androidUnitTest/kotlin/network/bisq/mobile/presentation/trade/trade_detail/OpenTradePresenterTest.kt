@@ -48,7 +48,9 @@ class OpenTradePresenterTest : PresentationKoinTestBase() {
     private val tradesServiceFacade: TradesServiceFacade = mockk(relaxed = true)
     private val userProfileServiceFacade: UserProfileServiceFacade = mockk(relaxed = true)
     private val tradeReadStateRepository: TradeReadStateRepository = mockk(relaxed = true)
+    private val headerPresenter: TradeDetailsHeaderPresenter = mockk(relaxed = true)
     private val tradeFlowPresenter: TradeFlowPresenter = mockk(relaxed = true)
+    private val interruptedTradePresenter: InterruptedTradePresenter = mockk(relaxed = true)
     private val mainPresenter: MainPresenter = mockk(relaxed = true)
 
     private lateinit var presenter: OpenTradePresenter
@@ -93,7 +95,9 @@ class OpenTradePresenterTest : PresentationKoinTestBase() {
                 tradesServiceFacade,
                 userProfileServiceFacade,
                 testCommunityHubService(enabled = enabledSegments),
+                headerPresenter,
                 tradeFlowPresenter,
+                interruptedTradePresenter,
             )
     }
 
@@ -117,6 +121,21 @@ class OpenTradePresenterTest : PresentationKoinTestBase() {
 
             assertTrue(presenter.uiState.value.showTradeNotFoundDialog)
             assertNull(presenter.uiState.value.trade)
+        }
+
+    @Test
+    fun `the resolved trade is handed to every part of the screen that can show an ended trade`() =
+        runPresenterTest {
+            val harness = createTradeDetailsHeaderTestHarness(isSeller = false)
+            givenOpenTrades(harness.trade)
+
+            createAndInitializePresenter()
+            runCurrent()
+
+            verify(exactly = 1) { headerPresenter.bindTrade(harness.trade) }
+            verify(exactly = 1) { tradeFlowPresenter.bindTrade(harness.trade) }
+            verify(exactly = 1) { interruptedTradePresenter.bindTrade(harness.trade) }
+            verify(exactly = 1) { tradeFlowPresenter.state4Presenter.bindTrade(harness.trade) }
         }
 
     @Test

@@ -40,7 +40,9 @@ class OpenTradePresenter(
     private val tradesServiceFacade: TradesServiceFacade,
     private val userProfileServiceFacade: UserProfileServiceFacade,
     private val communityHubService: CommunityHubService,
+    val headerPresenter: TradeDetailsHeaderPresenter,
     val tradeFlowPresenter: TradeFlowPresenter,
+    val interruptedTradePresenter: InterruptedTradePresenter,
 ) : BasePresenter(mainPresenter) {
     private companion object {
         const val OUT_OF_SYNC_RECHECK_MS = 30_000L
@@ -138,6 +140,13 @@ class OpenTradePresenter(
         tradeJob =
             presenterScope.launch {
                 val currentTrade = tradesServiceFacade.awaitOpenTrade(tradeId)
+                if (currentTrade != null) {
+                    // Each of these can show an ended trade, which may have left the open trades before it attaches.
+                    headerPresenter.bindTrade(currentTrade)
+                    tradeFlowPresenter.bindTrade(currentTrade)
+                    interruptedTradePresenter.bindTrade(currentTrade)
+                    tradeFlowPresenter.state4Presenter.bindTrade(currentTrade)
+                }
                 _uiState.update { it.copy(trade = currentTrade) }
                 if (currentTrade == null) {
                     log.w { "OpenTradePresenter.initialize could not resolve trade ${tradeId.take(8)}: absent from the synced open trades, or the sync failed - skipping flow collection" }

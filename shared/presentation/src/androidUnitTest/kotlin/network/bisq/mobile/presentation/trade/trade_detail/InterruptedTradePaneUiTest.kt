@@ -10,8 +10,6 @@ import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
 import network.bisq.mobile.i18n.i18n
 import network.bisq.mobile.test.presentation.compose.PresentationKoinComposeTestBase
-import org.koin.core.module.Module
-import org.koin.dsl.module
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -21,13 +19,6 @@ class InterruptedTradePaneUiTest : PresentationKoinComposeTestBase() {
     private val uiState = MutableStateFlow(InterruptedTradeUiState())
 
     private val openSupportChannel get() = "mobile.community.support.openChannel".i18n()
-
-    override fun additionalModules(): List<Module> =
-        listOf(
-            module {
-                factory<InterruptedTradePresenter> { presenter }
-            },
-        )
 
     override fun onKoinReady() {
         presenter = mockk(relaxed = true)
@@ -39,7 +30,7 @@ class InterruptedTradePaneUiTest : PresentationKoinComposeTestBase() {
     private fun renderPane(showSupportChannel: Boolean) {
         setTestContent {
             InterruptedTradePane(
-                tradeId = "t-1",
+                presenter = presenter,
                 showSupportChannel = showSupportChannel,
                 onOpenSupportChannel = onOpenSupportChannel,
             )

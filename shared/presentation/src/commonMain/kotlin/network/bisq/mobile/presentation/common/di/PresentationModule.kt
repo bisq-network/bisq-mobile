@@ -228,7 +228,16 @@ val presentationModule =
         }
         factory { params ->
             val tradeId: String = params.get()
-            OpenTradePresenter(get(), get(), get(), get(), get(), get { parametersOf(tradeId) })
+            OpenTradePresenter(
+                get(),
+                get(),
+                get(),
+                get(),
+                get(),
+                headerPresenter = get { parametersOf(tradeId) },
+                tradeFlowPresenter = get { parametersOf(tradeId) },
+                interruptedTradePresenter = get { parametersOf(tradeId) },
+            )
         }
 
         factory { TradeChatPresenter(get(), get(), get(), get(), get(), get(), get(), get()) }

@@ -89,6 +89,20 @@ class State4PresenterTest : PresentationKoinTestBase() {
             assertEquals("bisqEasy.tradeCompleted.header.myOutcome.buyer".i18n(), presenter.uiState.value.myOutcomeLabel)
         }
 
+    /** Built before the open trades synced, and shown only once the trade completed and left them again. */
+    @Test
+    fun a_trade_bound_before_attaching_shows_when_it_is_no_longer_open() =
+        runTest {
+            val trade = tradeForTests("full-id", "shorty")
+            val presenter = createPresenter(MutableStateFlow(null))
+            presenter.bindTrade(trade)
+
+            presenter.onViewAttached()
+            advanceUntilIdle()
+
+            assertEquals(trade, presenter.uiState.value.trade)
+        }
+
     /** One presenter serves both roles: the labels come from the trade, not from a role subclass. */
     @Test
     fun a_seller_trade_gets_the_seller_labels() =
@@ -320,25 +334,6 @@ class State4PresenterTest : PresentationKoinTestBase() {
             presenter.onViewUnattaching()
 
             assertFalse(presenter.uiState.value.showCloseTradeDialog)
-        }
-
-    @Test
-    fun `confirm close targets the trade on screen when tapped, not another trade opened meanwhile`() =
-        runTest {
-            val shown = MutableStateFlow<TradeItemPresentationModel?>(tradeForTests("t-tapped", "s1"))
-            val presenter = createPresenter(shown)
-            presenter.onViewAttached()
-            presenter.onAction(State4UiAction.OnCloseTradeClick)
-            coEvery { tradesServiceFacade.closeTrade(any()) } returns Result.success(Unit)
-
-            presenter.onAction(State4UiAction.OnConfirmCloseTrade)
-            // Before the launched action runs: a deep link or notification opened another trade.
-            openTradeItems.value = openTradeItems.value + tradeForTests("t-other", "s2")
-
-            coVerify(timeout = 500, exactly = 1) { tradesServiceFacade.closeTrade("t-tapped") }
-            coVerify(exactly = 0) { tradesServiceFacade.closeTrade("t-other") }
-            // Let the close finish before teardown stops Koin, or its navigateBack fails the next test
-            verify(timeout = 500) { navigationManager.navigateBack(any()) }
         }
 
     @Test

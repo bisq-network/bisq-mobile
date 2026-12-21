@@ -18,8 +18,8 @@ import network.bisq.mobile.presentation.main.MainPresenter
 /**
  * Base of every trade step presenter, and of the trade screen's other parts that show one trade (the
  * header, the interrupted pane): one rule for which trade a step shows and acts on, the open trade of the
- * [tradeId] the step was built for. A step never reads another trade or the shared selection, so a second
- * trade opening, or the selection moving on, cannot reach a step already on screen.
+ * [tradeId] the step was built for. A step never reads another trade, so a second trade opening cannot
+ * reach a step already on screen.
  *
  * [trade] starts from the open trades when the presenter is built, so the first frame already shows it,
  * and follows new models of the same trade while the view is attached. Once the trade leaves the open
@@ -44,6 +44,15 @@ abstract class TradeStepPresenter(
     }
 
     /**
+     * Gives the step the [resolved] model of its own [tradeId] before it attaches. For the parts of the
+     * screen that can first attach after the trade ended: the node drops an ended trade from the open trades
+     * at once, so by then they can no longer find it there.
+     */
+    fun bindTrade(resolved: TradeItemPresentationModel) {
+        _trade.value = resolved
+    }
+
+    /**
      * Runs [block] once with this step's trade: at once when it is already known, which it is whenever the
      * step was built after the open trades synced, else once it arrives. For the setup a step does with its
      * trade when it attaches; call it from [onViewAttached] after `super`.
@@ -64,8 +73,9 @@ abstract class TradeStepPresenter(
      * must not escape to the scope's handler, which would only log it.
      *
      * Every failure reaches [onFailure], which by default tells the user the action did not go through: a
-     * trade action that fails silently leaves the user believing the trade moved on. A cancellation is not
-     * a failure and shows nothing.
+     * trade action that fails silently leaves the user believing the trade moved on. A cancellation of this
+     * action's own job is not a failure and shows nothing. A request that times out is one, although it
+     * throws a CancellationException too, so do not rethrow on that type here.
      *
      * @return null when [guard] rejects the call because the action is already running, else its [Job].
      */

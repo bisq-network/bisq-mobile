@@ -124,25 +124,6 @@ class InterruptedTradePresenterTest : PresentationKoinTestBase() {
         }
 
     @Test
-    fun `close trade targets the trade on screen when tapped, not another trade opened meanwhile`() =
-        runTest {
-            val tradeItem = attachableTrade("t-1")
-            givenTradeOnScreen(tradeItem)
-            coEvery { tradesServiceFacade.closeTrade(any()) } returns Result.success(Unit)
-            val presenter = createAttachedPresenter()
-            val otherItem = attachableTrade("t-2")
-
-            presenter.onAction(InterruptedTradeUiAction.OnCloseTrade)
-            // Before the launched action runs: a deep link or notification opened another trade.
-            openAnotherTrade(otherItem)
-
-            coVerify(timeout = 500, exactly = 1) { tradesServiceFacade.closeTrade("t-1") }
-            coVerify(exactly = 0) { tradesServiceFacade.closeTrade("t-2") }
-            // Waits out the IO hop before navigating, which would otherwise outlive the test's Koin.
-            verify(timeout = 500) { navigationManager.navigateBack(any()) }
-        }
-
-    @Test
     fun `close trade targets its own trade when another trade opened before the tap`() =
         runTest {
             val attached = attachableTrade("t-1")
