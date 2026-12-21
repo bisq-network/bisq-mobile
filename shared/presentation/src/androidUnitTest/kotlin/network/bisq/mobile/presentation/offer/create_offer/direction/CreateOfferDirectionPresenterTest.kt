@@ -22,7 +22,6 @@ import network.bisq.mobile.i18n.I18nSupport
 import network.bisq.mobile.i18n.i18n
 import network.bisq.mobile.presentation.common.test_utils.MainPresenterTestFactory
 import network.bisq.mobile.presentation.common.test_utils.TestApplicationLifecycleService
-import network.bisq.mobile.presentation.common.test_utils.probeStateFlow
 import network.bisq.mobile.presentation.common.ui.navigation.NavRoute
 import network.bisq.mobile.presentation.main.MainPresenter
 import network.bisq.mobile.presentation.offer.create_offer.CreateOfferCoordinator
@@ -30,6 +29,7 @@ import network.bisq.mobile.test.presentation.coroutines.PlatformPresentationKoin
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -52,15 +52,13 @@ class CreateOfferDirectionPresenterTest : PlatformPresentationKoinTestBase() {
     fun `when no market set then headline uses no-market copy`() =
         runTest {
             val presenter = createPresenter(market = null)
-            val headlineProbe = probeStateFlow(presenter.headline)
-            val marketNameProbe = probeStateFlow(presenter.marketName)
             advanceUntilIdle()
 
             assertEquals(
                 "mobile.bisqEasy.tradeWizard.directionAndMarket.headlineNoMarket".i18n(),
-                headlineProbe.latest(),
+                presenter.uiState.value.headline,
             )
-            assertEquals(null, marketNameProbe.latest())
+            assertEquals(null, presenter.uiState.value.marketName)
         }
 
     @Test
@@ -68,8 +66,6 @@ class CreateOfferDirectionPresenterTest : PlatformPresentationKoinTestBase() {
         runTest {
             val market = MarketVOFactory.USD
             val presenter = createPresenter(market = market)
-            val headlineProbe = probeStateFlow(presenter.headline)
-            val marketNameProbe = probeStateFlow(presenter.marketName)
             advanceUntilIdle()
 
             val localizedMarketName =
@@ -77,11 +73,38 @@ class CreateOfferDirectionPresenterTest : PlatformPresentationKoinTestBase() {
                     market.quoteCurrencyCode,
                     market.quoteCurrencyName,
                 )
-            assertEquals(localizedMarketName, marketNameProbe.latest())
+            assertEquals(localizedMarketName, presenter.uiState.value.marketName)
             assertEquals(
                 "mobile.bisqEasy.tradeWizard.directionAndMarket.headlineWithMarket".i18n(localizedMarketName),
-                headlineProbe.latest(),
+                presenter.uiState.value.headline,
             )
+        }
+
+    @Test
+    fun `when language changes then headline is localized again`() =
+        runTest {
+            val presenter = createPresenter(market = null)
+            presenter.onViewAttached()
+            advanceUntilIdle()
+            val englishHeadline = presenter.uiState.value.headline
+
+            try {
+                I18nSupport.setLanguage("de")
+                advanceUntilIdle()
+
+                val headline = presenter.uiState.value.headline
+                assertEquals("mobile.bisqEasy.tradeWizard.directionAndMarket.headlineNoMarket".i18n(), headline)
+                assertNotEquals(englishHeadline, headline)
+            } finally {
+                I18nSupport.setLanguage("en")
+            }
+        }
+
+    @Test
+    fun `steps length depends on whether the currency step is skipped`() =
+        runTest {
+            assertEquals(7, createPresenter(coordinator = makeCoordinator(skipCurrency = false)).uiState.value.stepsLength)
+            assertEquals(6, createPresenter(coordinator = makeCoordinator(skipCurrency = true)).uiState.value.stepsLength)
         }
 
     @Test
@@ -91,7 +114,7 @@ class CreateOfferDirectionPresenterTest : PlatformPresentationKoinTestBase() {
             val presenter = createPresenter(coordinator = coordinator)
             advanceUntilIdle()
 
-            presenter.onBuySelected()
+            presenter.onAction(CreateOfferDirectionUiAction.OnBuySelect)
             advanceUntilIdle()
 
             assertEquals(DirectionEnum.BUY, coordinator.createOfferModel.direction)
@@ -105,7 +128,7 @@ class CreateOfferDirectionPresenterTest : PlatformPresentationKoinTestBase() {
             val presenter = createPresenter(coordinator = coordinator)
             advanceUntilIdle()
 
-            presenter.onBuySelected()
+            presenter.onAction(CreateOfferDirectionUiAction.OnBuySelect)
             advanceUntilIdle()
 
             assertEquals(DirectionEnum.BUY, coordinator.createOfferModel.direction)
@@ -125,10 +148,10 @@ class CreateOfferDirectionPresenterTest : PlatformPresentationKoinTestBase() {
             presenter.onViewAttached()
             advanceUntilIdle()
 
-            presenter.onSellSelected()
+            presenter.onAction(CreateOfferDirectionUiAction.OnSellSelect)
             advanceUntilIdle()
 
-            assertTrue(presenter.showSellerReputationWarning.value)
+            assertTrue(presenter.uiState.value.showSellerReputationWarning)
             assertEquals(DirectionEnum.BUY, coordinator.createOfferModel.direction)
             verify(exactly = 0) { navigationManager.navigate(NavRoute.CreateOfferMarket, any(), any()) }
             verify(exactly = 0) { navigationManager.navigate(NavRoute.CreateOfferAmount, any(), any()) }
@@ -147,10 +170,10 @@ class CreateOfferDirectionPresenterTest : PlatformPresentationKoinTestBase() {
             presenter.onViewAttached()
             advanceUntilIdle()
 
-            presenter.onSellSelected()
+            presenter.onAction(CreateOfferDirectionUiAction.OnSellSelect)
             advanceUntilIdle()
 
-            assertFalse(presenter.showSellerReputationWarning.value)
+            assertFalse(presenter.uiState.value.showSellerReputationWarning)
             assertEquals(DirectionEnum.SELL, coordinator.createOfferModel.direction)
             verify { navigationManager.navigate(NavRoute.CreateOfferMarket, any(), any()) }
         }
@@ -162,7 +185,7 @@ class CreateOfferDirectionPresenterTest : PlatformPresentationKoinTestBase() {
             val presenter = createPresenter(coordinator = coordinator)
             advanceUntilIdle()
 
-            presenter.onClose()
+            presenter.onAction(CreateOfferDirectionUiAction.OnClose)
             advanceUntilIdle()
 
             assertEquals(DirectionEnum.SELL, coordinator.createOfferModel.direction)
@@ -174,13 +197,14 @@ class CreateOfferDirectionPresenterTest : PlatformPresentationKoinTestBase() {
     fun `when navigate to reputation then navigates and dismisses warning`() =
         runTest {
             val presenter = createPresenter()
-            presenter.setShowSellerReputationWarning(true)
+            presenter.onAction(CreateOfferDirectionUiAction.OnSellSelect)
+            advanceUntilIdle()
+            assertTrue(presenter.uiState.value.showSellerReputationWarning)
+
+            presenter.onAction(CreateOfferDirectionUiAction.OnNavigateToReputation)
             advanceUntilIdle()
 
-            presenter.onNavigateToReputation()
-            advanceUntilIdle()
-
-            assertFalse(presenter.showSellerReputationWarning.value)
+            assertFalse(presenter.uiState.value.showSellerReputationWarning)
             verify { navigationManager.navigate(NavRoute.Reputation, any(), any()) }
         }
 
@@ -188,13 +212,14 @@ class CreateOfferDirectionPresenterTest : PlatformPresentationKoinTestBase() {
     fun `when dismiss seller reputation warning then hides warning`() =
         runTest {
             val presenter = createPresenter()
-            presenter.setShowSellerReputationWarning(true)
+            presenter.onAction(CreateOfferDirectionUiAction.OnSellSelect)
+            advanceUntilIdle()
+            assertTrue(presenter.uiState.value.showSellerReputationWarning)
+
+            presenter.onAction(CreateOfferDirectionUiAction.OnDismissSellerReputationWarning)
             advanceUntilIdle()
 
-            presenter.onDismissSellerReputationWarning()
-            advanceUntilIdle()
-
-            assertFalse(presenter.showSellerReputationWarning.value)
+            assertFalse(presenter.uiState.value.showSellerReputationWarning)
         }
 
     private fun makeCoordinator(
