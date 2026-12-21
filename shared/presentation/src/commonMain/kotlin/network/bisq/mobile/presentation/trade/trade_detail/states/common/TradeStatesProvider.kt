@@ -74,4 +74,16 @@ class TradeStatesProvider(
                 BUYER_STATE4 -> state4Presenter
             }
         )
+
+    /**
+     * Releases every step once the trade screen closes. All of them are built with the screen but only the
+     * steps the trade reached were ever shown, and a presenter stays registered until it is released.
+     * Releasing a shown step again is harmless.
+     */
+    fun releaseAll() {
+        TradeFlowPresenter.TradePhaseState.entries
+            .map(::presenterForPhase)
+            .distinct()
+            .forEach { it.onViewUnattaching() }
+    }
 }

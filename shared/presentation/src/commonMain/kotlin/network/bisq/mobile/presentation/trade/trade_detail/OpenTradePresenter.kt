@@ -210,6 +210,12 @@ class OpenTradePresenter(
             )
         }
 
+        // Built with this screen, but those that never showed have no view of their own to release them.
+        headerPresenter.onViewUnattaching()
+        tradeFlowPresenter.onViewUnattaching()
+        tradeFlowPresenter.tradeStatesProvider.releaseAll()
+        interruptedTradePresenter.onViewUnattaching()
+
         super.onViewUnattaching()
     }
 

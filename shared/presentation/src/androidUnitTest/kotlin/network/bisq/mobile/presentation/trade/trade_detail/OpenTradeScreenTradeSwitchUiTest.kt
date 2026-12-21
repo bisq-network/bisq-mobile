@@ -25,6 +25,7 @@ import network.bisq.mobile.domain.service.community.CommunitySegment
 import network.bisq.mobile.domain.utils.TimeUtils
 import network.bisq.mobile.i18n.i18n
 import network.bisq.mobile.presentation.common.test_utils.FakeTradesServiceFacade
+import network.bisq.mobile.presentation.common.ui.base.BasePresenter
 import network.bisq.mobile.presentation.common.ui.components.molecules.ITopBarPresenter
 import network.bisq.mobile.presentation.common.ui.components.molecules.PreviewTopBarPresenter
 import network.bisq.mobile.presentation.main.MainPresenter
@@ -45,6 +46,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * The trade screen handed another trade id while it stays composed, which a singleTop navigation to
@@ -202,6 +204,26 @@ class OpenTradeScreenTradeSwitchUiTest : PresentationKoinComposeTestBase() {
         assertNotNull(headerPresenter.uiState.value.trade)
     }
 
+    /**
+     * A presenter registers with the app-wide main presenter when it is built, and only its release takes it
+     * off again. Most parts of the trade screen never show in a visit, so the screen has to release them.
+     */
+    @Test
+    fun `closing the screen leaves no presenter registered, including the ones that never showed`() {
+        val registered = mutableListOf<BasePresenter>()
+        every { mainPresenter["registerChild"](any<BasePresenter>()) } answers { registered.add(firstArg()) }
+        every { mainPresenter["unregisterChild"](any<BasePresenter>()) } answers { registered.remove(firstArg<BasePresenter>()) }
+        var isOpen by mutableStateOf(true)
+        setTestContent { if (isOpen) OpenTradeScreen(TRADE_A) }
+        composeTestRule.waitForIdle()
+        assertTrue(openTradePresenter.interruptedTradePresenter in registered)
+
+        isOpen = false
+        composeTestRule.waitForIdle()
+
+        assertEquals(emptyList(), registered.map { it::class.simpleName })
+    }
+
     private fun headerPresenter(tradeId: String) =
         TradeDetailsHeaderPresenter(
             mainPresenter,
@@ -236,13 +258,21 @@ class OpenTradeScreenTradeSwitchUiTest : PresentationKoinComposeTestBase() {
         val state4 = mockk<State4Presenter>(relaxed = true)
         every { state4.uiState } returns MutableStateFlow(State4UiState())
 
-        val provider = mockk<TradeStatesProvider>(relaxed = true)
-        every { provider.buyerState1aPresenter } returns buyerState1a
-        every { provider.sellerState3aPresenter } returns sellerState3a
-        every { provider.state4Presenter } returns state4
-        every { provider.presenterForPhase(TradeFlowPresenter.TradePhaseState.BUYER_STATE2B) } returns buyerState2b
-        every { provider.presenterForPhase(TradeFlowPresenter.TradePhaseState.BUYER_STATE3A) } returns buyerState3a
-        return provider
+        return TradeStatesProvider(
+            sellerState1Presenter = mockk(relaxed = true),
+            sellerState2aPresenter = mockk(relaxed = true),
+            sellerState2bPresenter = mockk(relaxed = true),
+            sellerState3aPresenter = sellerState3a,
+            sellerStateMainChain3bPresenter = mockk(relaxed = true),
+            sellerStateLightning3bPresenter = mockk(relaxed = true),
+            state4Presenter = state4,
+            buyerState1aPresenter = buyerState1a,
+            buyerState2aPresenter = mockk(relaxed = true),
+            buyerState2bPresenter = buyerState2b,
+            buyerState3aPresenter = buyerState3a,
+            buyerStateMainChain3bPresenter = mockk(relaxed = true),
+            buyerStateLightning3bPresenter = mockk(relaxed = true),
+        )
     }
 
     private class RecordingTradesServiceFacade(
