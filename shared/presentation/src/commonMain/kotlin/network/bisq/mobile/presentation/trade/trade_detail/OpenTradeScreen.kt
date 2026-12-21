@@ -51,6 +51,7 @@ import network.bisq.mobile.presentation.trade.trade_detail.states.buyer_state_1.
 import network.bisq.mobile.presentation.trade.trade_detail.states.common.State4UiAction
 import network.bisq.mobile.presentation.trade.trade_detail.states.seller_state_3.state_a.SellerState3aUiAction
 import org.koin.compose.koinInject
+import org.koin.core.parameter.parametersOf
 
 /**
  * Keyed on [tradeId]: the same screen can be handed another trade while it stays composed, and every
@@ -66,8 +67,8 @@ fun OpenTradeScreen(tradeId: String) {
 
 @Composable
 private fun OpenTradeContent(tradeId: String) {
-    val presenter: OpenTradePresenter = koinInject()
-    val headerPresenter: TradeDetailsHeaderPresenter = koinInject()
+    val presenter: OpenTradePresenter = koinInject { parametersOf(tradeId) }
+    val headerPresenter = presenter.headerPresenter
     val buyerState1aPresenter = presenter.tradeFlowPresenter.tradeStatesProvider.buyerState1aPresenter
     val sellerState3aPresenter = presenter.tradeFlowPresenter.tradeStatesProvider.sellerState3aPresenter
     val state4Presenter = presenter.tradeFlowPresenter.state4Presenter
@@ -188,6 +189,7 @@ private fun OpenTradeContent(tradeId: String) {
                     if (uiState.isTradeAbortedBoxVisible) {
                         BisqGap.V2()
                         InterruptedTradePane(
+                            presenter = presenter.interruptedTradePresenter,
                             showSupportChannel = uiState.isSupportChannelAvailable,
                             onOpenSupportChannel = { presenter.onAction(OpenTradeUiAction.OnOpenSupportChannel) },
                         )

@@ -42,6 +42,7 @@ object KoverExclusions {
             "network.bisq.mobile.client.common.di.*",
             "network.bisq.mobile.node.common.di.*",
             "network.bisq.mobile.data.di.*",
+            "network.bisq.mobile.presentation.common.di.*",
         )
 }
 

@@ -1,3 +1,5 @@
+@file:Suppress("ktlint:compose:vm-forwarding-check")
+
 package network.bisq.mobile.presentation.trade.trade_detail
 
 import androidx.compose.foundation.background
@@ -30,14 +32,13 @@ import network.bisq.mobile.presentation.common.ui.utils.EMPTY_STRING
 import network.bisq.mobile.presentation.common.ui.utils.ExcludeFromCoverage
 import network.bisq.mobile.presentation.common.ui.utils.RememberPresenterLifecycle
 import network.bisq.mobile.presentation.settings.support.SupportChannelLink
-import org.koin.compose.koinInject
 
 @Composable
 fun InterruptedTradePane(
+    presenter: InterruptedTradePresenter,
     showSupportChannel: Boolean,
     onOpenSupportChannel: () -> Unit,
 ) {
-    val presenter: InterruptedTradePresenter = koinInject()
     RememberPresenterLifecycle(presenter)
 
     val uiState by presenter.uiState.collectAsState()

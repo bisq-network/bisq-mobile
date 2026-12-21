@@ -117,7 +117,7 @@ Repository-wide (full suite / coverage — not for day-to-day iteration):
 | Overall | **55%** (`kover.coverage.minimum`) |
 | PR diff | **80%** (`kover.diff.coverage.minimum`, `scripts/coverage.sh`, CI) |
 
-**Kover exclusions:** `@Preview`, `ExcludeFromCoverage`, `*ComposableSingletons*`, generated i18n bundles, `presentation/design/*`, DI modules (`client.common.di.*`, `node.common.di.*`, `data.di.*`), `DefaultSentryClient*`, `NoOpAnalyticsService`, `KeystoreKeyWrapper`, `LegacyMasterKey`. Do not chase coverage on these.
+**Kover exclusions:** `@Preview`, `ExcludeFromCoverage`, `*ComposableSingletons*`, generated i18n bundles, `presentation/design/*`, DI modules (`client.common.di.*`, `node.common.di.*`, `data.di.*`, `presentation.common.di.*`), `DefaultSentryClient*`, `NoOpAnalyticsService`, `KeystoreKeyWrapper`, `LegacyMasterKey`. Do not chase coverage on these.
 
 ## PR checklist
 

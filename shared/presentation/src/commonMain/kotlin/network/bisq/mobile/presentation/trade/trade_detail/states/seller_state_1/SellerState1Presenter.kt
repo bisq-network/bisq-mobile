@@ -8,17 +8,17 @@ import kotlinx.coroutines.launch
 import network.bisq.mobile.data.service.accounts.UserDefinedAccountsServiceFacade
 import network.bisq.mobile.data.service.trades.TradesServiceFacade
 import network.bisq.mobile.domain.model.account.fiat.UserDefinedFiatAccount
-import network.bisq.mobile.domain.utils.resultCatching
 import network.bisq.mobile.i18n.i18n
-import network.bisq.mobile.presentation.common.ui.base.BasePresenter
 import network.bisq.mobile.presentation.common.ui.utils.DataEntry
 import network.bisq.mobile.presentation.main.MainPresenter
+import network.bisq.mobile.presentation.trade.trade_detail.states.common.TradeStepPresenter
 
 class SellerState1Presenter(
     mainPresenter: MainPresenter,
-    private val tradesServiceFacade: TradesServiceFacade,
+    tradesServiceFacade: TradesServiceFacade,
     private val userDefinedAccountsServiceFacade: UserDefinedAccountsServiceFacade,
-) : BasePresenter(mainPresenter) {
+    tradeId: String,
+) : TradeStepPresenter(mainPresenter, tradesServiceFacade, tradeId) {
     private val _uiState =
         MutableStateFlow(
             SellerState1UiState(paymentAccountDataEntry = DataEntry(validator = ::validatePaymentAccountData)),
@@ -97,20 +97,8 @@ class SellerState1Presenter(
             _uiState.update { it.copy(paymentAccountDataEntry = validatedEntry) }
             return
         }
-        val tradeId = tradesServiceFacade.selectedTrade.value?.tradeId ?: return
-
-        guardedSuspendAction(
-            _isSendPaymentDataEnabled,
-            "onSendPaymentData",
-            reEnableGuardOnComplete = false,
-        ) {
-            var sent = false
-            try {
-                sent = resultCatching { tradesServiceFacade.sellerSendsPaymentAccount(tradeId, paymentAccountData).getOrThrow() }.isSuccess
-            } finally {
-                // Also when cancelled: with reEnableGuardOnComplete = false the guard does not reopen by itself.
-                if (!sent) _isSendPaymentDataEnabled.value = true
-            }
+        runTradeAction(_isSendPaymentDataEnabled, "onSendPaymentData") { tradeId ->
+            tradesServiceFacade.sellerSendsPaymentAccount(tradeId, paymentAccountData)
         }
     }
 }

@@ -18,15 +18,15 @@ import kotlin.test.assertNull
 class TradeWaitingStepPresenterTest : PresentationKoinTestBase() {
     private val mainPresenter: MainPresenter = mockk(relaxed = true)
     private val tradesServiceFacade: TradesServiceFacade = mockk(relaxed = true)
-    private val selectedTrade = MutableStateFlow<TradeItemPresentationModel?>(null)
+    private val openTradeItems = MutableStateFlow<List<TradeItemPresentationModel>>(emptyList())
 
-    private fun createPresenter(): TradeWaitingStepPresenter {
-        every { tradesServiceFacade.selectedTrade } returns selectedTrade
-        return TradeWaitingStepPresenter(mainPresenter, tradesServiceFacade)
+    private fun createPresenter(tradeId: String = "trade-a"): TradeWaitingStepPresenter {
+        every { tradesServiceFacade.openTradeItems } returns openTradeItems
+        return TradeWaitingStepPresenter(mainPresenter, tradesServiceFacade, tradeId)
     }
 
     @Test
-    fun `shows no trade until one is selected`() =
+    fun `shows no trade while its trade is not open`() =
         runTest {
             val presenter = createPresenter()
 
@@ -38,39 +38,49 @@ class TradeWaitingStepPresenterTest : PresentationKoinTestBase() {
         }
 
     @Test
-    fun `shows the selected trade`() =
-        runTest {
-            val trade = trade("trade-1")
-            selectedTrade.value = trade
-            val presenter = createPresenter()
-
-            presenter.onViewAttached()
-            advanceUntilIdle()
-
-            assertEquals(trade, presenter.uiState.value.trade)
-            presenter.onViewUnattaching()
-        }
-
-    @Test
-    fun `follows selection changes after the view is attached`() =
+    fun `shows its own trade`() =
         runTest {
             val tradeA = trade("trade-a")
-            val tradeB = trade("trade-b")
+            openTradeItems.value = listOf(tradeA)
+            val presenter = createPresenter()
+
+            presenter.onViewAttached()
+            advanceUntilIdle()
+
+            assertEquals(tradeA, presenter.uiState.value.trade)
+            presenter.onViewUnattaching()
+        }
+
+    @Test
+    fun `keeps showing its own trade when another trade opens`() =
+        runTest {
+            val tradeA = trade("trade-a")
+            openTradeItems.value = listOf(tradeA)
             val presenter = createPresenter()
             presenter.onViewAttached()
             advanceUntilIdle()
 
-            selectedTrade.value = tradeA
+            val tradeB = trade("trade-b")
+            openTradeItems.value = listOf(tradeA, tradeB)
             advanceUntilIdle()
+
             assertEquals(tradeA, presenter.uiState.value.trade)
+            presenter.onViewUnattaching()
+        }
 
-            selectedTrade.value = tradeB
+    @Test
+    fun `follows a new model of its own trade`() =
+        runTest {
+            openTradeItems.value = listOf(trade("trade-a"))
+            val presenter = createPresenter()
+            presenter.onViewAttached()
             advanceUntilIdle()
-            assertEquals(tradeB, presenter.uiState.value.trade)
 
-            selectedTrade.value = null
+            val updatedA = trade("trade-a")
+            openTradeItems.value = listOf(updatedA)
             advanceUntilIdle()
-            assertNull(presenter.uiState.value.trade)
+
+            assertEquals(updatedA, presenter.uiState.value.trade)
             presenter.onViewUnattaching()
         }
 

@@ -13,18 +13,17 @@ import network.bisq.mobile.data.service.explorer.ExplorerServiceFacade
 import network.bisq.mobile.data.service.trades.TradesServiceFacade
 import network.bisq.mobile.domain.formatters.AmountFormatter
 import network.bisq.mobile.i18n.i18n
-import network.bisq.mobile.presentation.common.ui.base.BasePresenter
 import network.bisq.mobile.presentation.common.ui.utils.EMPTY_STRING
 import network.bisq.mobile.presentation.main.MainPresenter
-import kotlin.coroutines.cancellation.CancellationException
 
 // TODO: Add btc address/tx validation missing
 abstract class BaseTradeStateMainChain3bPresenter(
     mainPresenter: MainPresenter,
-    private val tradesServiceFacade: TradesServiceFacade,
+    tradesServiceFacade: TradesServiceFacade,
     private val explorerServiceFacade: ExplorerServiceFacade,
-) : BasePresenter(mainPresenter) {
-    private val _uiState = MutableStateFlow(MainChain3bUiState(trade = tradesServiceFacade.selectedTrade.value))
+    tradeId: String,
+) : TradeStepPresenter(mainPresenter, tradesServiceFacade, tradeId) {
+    private val _uiState = MutableStateFlow(MainChain3bUiState(trade = trade.value))
     val uiState: StateFlow<MainChain3bUiState> = _uiState.asStateFlow()
 
     private val _isCompleteTradeEnabled = MutableStateFlow(true)
@@ -33,8 +32,7 @@ abstract class BaseTradeStateMainChain3bPresenter(
     private var txAmount: Long? = null
     private var txAmountFormatted: String? = null
 
-    // Bound at attach: the trade screen builds this presenter before it selects its trade.
-    private var openTradeItemModel: TradeItemPresentationModel? = null
+    private val openTradeItemModel: TradeItemPresentationModel? get() = trade.value
     private val TradeItemPresentationModel.tradeAmount: Long get() = bisqEasyTradeModel.contract.baseSideAmount
     private val tradeAmountFormatted: String
         get() {
@@ -48,9 +46,8 @@ abstract class BaseTradeStateMainChain3bPresenter(
 
     override fun onViewAttached() {
         super.onViewAttached()
-        openTradeItemModel = tradesServiceFacade.selectedTrade.value
         presenterScope.launch {
-            tradesServiceFacade.selectedTrade.collect { trade -> _uiState.update { it.copy(trade = trade) } }
+            trade.collect { trade -> _uiState.update { it.copy(trade = trade) } }
         }
         if (_uiState.value.txConfirmationState == TxConfirmationState.CONFIRMED) {
             _uiState.update { it.copy(buttonText = "bisqEasy.tradeState.info.phase3b.button.next".i18n()) }
@@ -58,8 +55,10 @@ abstract class BaseTradeStateMainChain3bPresenter(
             _uiState.update { it.copy(buttonText = "bisqEasy.tradeState.info.phase3b.button.skip".i18n(), skip = true) }
         }
 
-        if (_uiState.value.txConfirmationState == TxConfirmationState.IDLE) {
-            requestTx()
+        whenTradeAvailable {
+            if (_uiState.value.txConfirmationState == TxConfirmationState.IDLE) {
+                requestTx()
+            }
         }
     }
 
@@ -73,7 +72,6 @@ abstract class BaseTradeStateMainChain3bPresenter(
                 errorMessage = null,
             )
         }
-        openTradeItemModel = null
         txAmount = null
         txAmountFormatted = null
         super.onViewUnattaching()
@@ -117,23 +115,8 @@ abstract class BaseTradeStateMainChain3bPresenter(
     }
 
     private fun completeTrade() {
-        val tradeId = openTradeItemModel?.tradeId ?: return
-        guardedSuspendAction(
-            _isCompleteTradeEnabled,
-            "completeTrade",
-            reEnableGuardOnComplete = false,
-        ) {
-            try {
-                tradesServiceFacade.btcConfirmed(tradeId).onFailure {
-                    _isCompleteTradeEnabled.value = true
-                }
-            } catch (cancellation: CancellationException) {
-                _isCompleteTradeEnabled.value = true
-                throw cancellation
-            } catch (exception: Exception) {
-                _isCompleteTradeEnabled.value = true
-                throw exception
-            }
+        runTradeAction(_isCompleteTradeEnabled, "completeTrade") { tradeId ->
+            tradesServiceFacade.btcConfirmed(tradeId)
         }
     }
 

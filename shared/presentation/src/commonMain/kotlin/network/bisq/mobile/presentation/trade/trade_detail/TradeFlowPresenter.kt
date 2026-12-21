@@ -68,36 +68,38 @@ import network.bisq.mobile.presentation.trade.trade_detail.TradeFlowPresenter.Tr
 import network.bisq.mobile.presentation.trade.trade_detail.TradeFlowPresenter.TradePhaseState.SELLER_STATE_LIGHTNING3B
 import network.bisq.mobile.presentation.trade.trade_detail.TradeFlowPresenter.TradePhaseState.SELLER_STATE_MAIN_CHAIN3B
 import network.bisq.mobile.presentation.trade.trade_detail.states.common.TradeStatesProvider
+import network.bisq.mobile.presentation.trade.trade_detail.states.common.TradeStepPresenter
 
 class TradeFlowPresenter(
     mainPresenter: MainPresenter,
-    private val tradesServiceFacade: TradesServiceFacade,
+    tradesServiceFacade: TradesServiceFacade,
+    tradeId: String,
     val tradeStatesProvider: TradeStatesProvider,
-) : BasePresenter(mainPresenter) {
+) : TradeStepPresenter(mainPresenter, tradesServiceFacade, tradeId) {
     val state4Presenter = tradeStatesProvider.state4Presenter
 
-    private val _uiState = MutableStateFlow(TradeFlowUiState(trade = tradesServiceFacade.selectedTrade.value))
+    private val _uiState = MutableStateFlow(TradeFlowUiState(trade = trade.value))
     val uiState: StateFlow<TradeFlowUiState> = _uiState.asStateFlow()
 
     private var isSeller: Boolean = false
     private var isMainChain: Boolean = false
 
     override fun onViewAttached() {
-        require(tradesServiceFacade.selectedTrade.value != null)
-        val openTradeItemModel = tradesServiceFacade.selectedTrade.value!!
-
-        isSeller = openTradeItemModel.bisqEasyTradeModel.tradeRole.isSeller
-        val paymentMethod = openTradeItemModel.bisqEasyTradeModel.contract.baseSidePaymentMethodSpec.paymentMethod
-        isMainChain = paymentMethod == "MAIN_CHAIN"
-
+        super.onViewAttached()
         presenterScope.launch {
-            tradesServiceFacade.selectedTrade.collect { trade -> _uiState.update { it.copy(trade = trade) } }
+            trade.collect { trade -> _uiState.update { it.copy(trade = trade) } }
         }
 
-        presenterScope.launch {
-            openTradeItemModel.bisqEasyTradeModel.tradeState.collect { tradeState ->
-                log.d { "Trade State Changed to: $tradeState" }
-                tradeStateChanged(tradeState)
+        whenTradeAvailable { openTradeItemModel ->
+            isSeller = openTradeItemModel.bisqEasyTradeModel.tradeRole.isSeller
+            val paymentMethod = openTradeItemModel.bisqEasyTradeModel.contract.baseSidePaymentMethodSpec.paymentMethod
+            isMainChain = paymentMethod == "MAIN_CHAIN"
+
+            presenterScope.launch {
+                openTradeItemModel.bisqEasyTradeModel.tradeState.collect { tradeState ->
+                    log.d { "Trade State Changed to: $tradeState" }
+                    tradeStateChanged(tradeState)
+                }
             }
         }
 

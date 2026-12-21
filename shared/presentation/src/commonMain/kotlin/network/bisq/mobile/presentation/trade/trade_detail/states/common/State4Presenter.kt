@@ -21,22 +21,22 @@ import network.bisq.mobile.domain.trade.export.TradeCompletedCsv
 import network.bisq.mobile.domain.trade.export.TradeExportCsvHeaders
 import network.bisq.mobile.i18n.i18n
 import network.bisq.mobile.presentation.common.share.ShareFileService
-import network.bisq.mobile.presentation.common.ui.base.BasePresenter
 import network.bisq.mobile.presentation.common.ui.error.GenericErrorHandler
 import network.bisq.mobile.presentation.main.MainPresenter
 
 /** The completed trade, for either role: the labels follow the role this user had in the trade. */
 class State4Presenter(
     mainPresenter: MainPresenter,
-    private val tradesServiceFacade: TradesServiceFacade,
+    tradesServiceFacade: TradesServiceFacade,
     private val tradeReadStateRepository: TradeReadStateRepository,
     private val shareFileService: ShareFileService,
     private val payoutAddressPrepRepository: PayoutAddressPrepRepository,
+    tradeId: String,
     // Background dispatcher for the (CPU-bound) CSV build. Injectable so tests can pass the test
     // dispatcher and keep the export pipeline under the test scheduler — otherwise the
     // Dispatchers.Default hop escapes runTest and forces real-time waits, which flake on CI.
     private val backgroundDispatcher: CoroutineDispatcher = Dispatchers.Default,
-) : BasePresenter(mainPresenter) {
+) : TradeStepPresenter(mainPresenter, tradesServiceFacade, tradeId) {
     private val _uiState = MutableStateFlow(State4UiState())
     val uiState: StateFlow<State4UiState> = _uiState.asStateFlow()
 
@@ -46,9 +46,7 @@ class State4Presenter(
     override fun onViewAttached() {
         super.onViewAttached()
         presenterScope.launch {
-            // Bound to the trade selected when the step shows, which is the trade on screen: a later
-            // selection belongs to another screen and must not take over what this step shows and closes.
-            val trade = tradesServiceFacade.selectedTrade.filterNotNull().first()
+            val trade = trade.filterNotNull().first()
             _uiState.update {
                 it.copy(
                     trade = trade,

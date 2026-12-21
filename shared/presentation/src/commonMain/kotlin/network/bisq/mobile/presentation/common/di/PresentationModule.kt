@@ -72,6 +72,7 @@ import network.bisq.mobile.presentation.trade.trade_detail.states.seller_state_2
 import network.bisq.mobile.presentation.trade.trade_detail.states.seller_state_3.state_a.SellerState3aPresenter
 import network.bisq.mobile.presentation.trade.trade_detail.states.seller_state_3.state_b.SellerStateLightning3bPresenter
 import network.bisq.mobile.presentation.trade.trade_detail.states.seller_state_3.state_b.SellerStateMainChain3bPresenter
+import org.koin.core.parameter.parametersOf
 import org.koin.dsl.bind
 import org.koin.dsl.module
 
@@ -175,40 +176,42 @@ val presentationModule =
         factory { CreateOfferPaymentMethodPresenter(get(), get()) }
         factory { CreateOfferReviewPresenter(get(), get()) }
 
+        // Trade steps: each is built for the trade id of the screen it shows on, passed as a parameter.
         // Trade Seller
-        factory { SellerState1Presenter(get(), get(), get()) }
-        factory { SellerState2bPresenter(get(), get()) }
-        factory { SellerState3aPresenter(get(), get()) }
-        factory { SellerStateMainChain3bPresenter(get(), get(), get()) }
-        factory { SellerStateLightning3bPresenter(get(), get()) }
+        factory { params -> SellerState1Presenter(get(), get(), get(), params.get()) }
+        factory { params -> SellerState2bPresenter(get(), get(), params.get()) }
+        factory { params -> SellerState3aPresenter(get(), get(), params.get()) }
+        factory { params -> SellerStateMainChain3bPresenter(get(), get(), get(), params.get()) }
+        factory { params -> SellerStateLightning3bPresenter(get(), get(), params.get()) }
 
         // Trade Buyer
-        factory { BuyerState1aPresenter(get(), get(), get()) }
+        factory { params -> BuyerState1aPresenter(get(), get(), get(), params.get()) }
         // BuyerState1bPresenter does not exist as it a static UI
-        factory { BuyerState2aPresenter(get(), get(), get()) }
-        factory { BuyerStateMainChain3bPresenter(get(), get(), get()) }
-        factory { BuyerStateLightning3bPresenter(get(), get()) }
+        factory { params -> BuyerState2aPresenter(get(), get(), get(), params.get()) }
+        factory { params -> BuyerStateMainChain3bPresenter(get(), get(), get(), params.get()) }
+        factory { params -> BuyerStateLightning3bPresenter(get(), get(), params.get()) }
 
         // Trade, both roles
-        factory { TradeWaitingStepPresenter(get(), get()) }
-        factory { State4Presenter(get(), get(), get(), get(), get()) }
+        factory { params -> TradeWaitingStepPresenter(get(), get(), params.get()) }
+        factory { params -> State4Presenter(get(), get(), get(), get(), get(), params.get()) }
 
         // Trade General process
-        factory {
+        factory { params ->
+            val tradeId: String = params.get()
             TradeStatesProvider(
-                sellerState1Presenter = get(),
-                sellerState2aPresenter = get(),
-                sellerState2bPresenter = get(),
-                sellerState3aPresenter = get(),
-                sellerStateMainChain3bPresenter = get(),
-                sellerStateLightning3bPresenter = get(),
-                state4Presenter = get(),
-                buyerState1aPresenter = get(),
-                buyerState2aPresenter = get(),
-                buyerState2bPresenter = get(),
-                buyerState3aPresenter = get(),
-                buyerStateMainChain3bPresenter = get(),
-                buyerStateLightning3bPresenter = get(),
+                sellerState1Presenter = get { parametersOf(tradeId) },
+                sellerState2aPresenter = get { parametersOf(tradeId) },
+                sellerState2bPresenter = get { parametersOf(tradeId) },
+                sellerState3aPresenter = get { parametersOf(tradeId) },
+                sellerStateMainChain3bPresenter = get { parametersOf(tradeId) },
+                sellerStateLightning3bPresenter = get { parametersOf(tradeId) },
+                state4Presenter = get { parametersOf(tradeId) },
+                buyerState1aPresenter = get { parametersOf(tradeId) },
+                buyerState2aPresenter = get { parametersOf(tradeId) },
+                buyerState2bPresenter = get { parametersOf(tradeId) },
+                buyerState3aPresenter = get { parametersOf(tradeId) },
+                buyerStateMainChain3bPresenter = get { parametersOf(tradeId) },
+                buyerStateLightning3bPresenter = get { parametersOf(tradeId) },
             )
         }
         single { FilterOpenTradesUseCase() }
@@ -217,10 +220,25 @@ val presentationModule =
         // Trade history dependencies
         factory { GetPaginatedClosedTradesUseCase(get()) }
         factory { ClosedTradeListPresenter(get(), get(), get(), get()) }
-        factory { TradeDetailsHeaderPresenter(get(), get(), get(), get(), get()) }
-        factory { InterruptedTradePresenter(get(), get(), get(), get(), get()) }
-        factory { TradeFlowPresenter(get(), get(), get()) }
-        factory { OpenTradePresenter(get(), get(), get(), get(), get(), get()) }
+        factory { params -> TradeDetailsHeaderPresenter(get(), get(), get(), get(), get(), params.get()) }
+        factory { params -> InterruptedTradePresenter(get(), get(), get(), get(), get(), params.get()) }
+        factory { params ->
+            val tradeId: String = params.get()
+            TradeFlowPresenter(get(), get(), tradeId, get { parametersOf(tradeId) })
+        }
+        factory { params ->
+            val tradeId: String = params.get()
+            OpenTradePresenter(
+                get(),
+                get(),
+                get(),
+                get(),
+                get(),
+                headerPresenter = get { parametersOf(tradeId) },
+                tradeFlowPresenter = get { parametersOf(tradeId) },
+                interruptedTradePresenter = get { parametersOf(tradeId) },
+            )
+        }
 
         factory { TradeChatPresenter(get(), get(), get(), get(), get(), get(), get(), get()) }
 

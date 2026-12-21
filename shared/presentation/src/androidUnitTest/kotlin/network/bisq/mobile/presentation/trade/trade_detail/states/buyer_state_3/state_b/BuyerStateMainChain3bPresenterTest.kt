@@ -5,7 +5,6 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -19,7 +18,6 @@ import network.bisq.mobile.presentation.trade.trade_detail.states.common.MainCha
 import network.bisq.mobile.test.presentation.coroutines.PresentationKoinTestBase
 import kotlin.test.Test
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class BuyerStateMainChain3bPresenterTest : PresentationKoinTestBase() {
@@ -27,25 +25,29 @@ class BuyerStateMainChain3bPresenterTest : PresentationKoinTestBase() {
     private val tradesServiceFacade: TradesServiceFacade = mockk(relaxed = true)
     private val explorerServiceFacade: ExplorerServiceFacade = mockk(relaxed = true)
 
-    // Empty, as when the trade screen builds its presenters before initialize() selects the trade.
-    private val selectedTrade = MutableStateFlow<TradeItemPresentationModel?>(null)
+    // Empty, as when the trade screen builds its presenters before the open trades have synced.
+    private val openTradeItems = MutableStateFlow<List<TradeItemPresentationModel>>(emptyList())
 
     override fun onKoinReady() {
-        every { tradesServiceFacade.selectedTrade } returns selectedTrade
+        every { tradesServiceFacade.openTradeItems } returns openTradeItems
         coEvery { explorerServiceFacade.getSelectedBlockExplorer() } returns Result.success("mempool")
     }
 
+    private fun createPresenter() = BuyerStateMainChain3bPresenter(mainPresenter, tradesServiceFacade, explorerServiceFacade, "trade-1")
+
     @Test
-    fun `complete trade targets the attached trade, not a later selection`() =
+    fun `complete trade targets its own trade, not another trade opened later`() =
         runTest {
-            val presenter = BuyerStateMainChain3bPresenter(mainPresenter, tradesServiceFacade, explorerServiceFacade)
+            val presenter = createPresenter()
             coEvery { tradesServiceFacade.btcConfirmed(any()) } returns Result.success(Unit)
-            selectedTrade.value = tradeWithId("trade-1")
+            val trade1 = tradeWithId("trade-1")
+            openTradeItems.value = listOf(trade1)
             presenter.onViewAttached()
 
             presenter.onAction(MainChain3bUiAction.OnCompleteTrade)
-            // Before the launched action runs: a deep link or notification switched the selection.
-            selectedTrade.value = tradeWithId("trade-2")
+            // Before the launched action runs: a deep link or notification opened another trade.
+            val trade2 = tradeWithId("trade-2")
+            openTradeItems.value = listOf(trade1, trade2)
             advanceUntilIdle()
 
             coVerify(exactly = 1) { tradesServiceFacade.btcConfirmed("trade-1") }
@@ -53,41 +55,33 @@ class BuyerStateMainChain3bPresenterTest : PresentationKoinTestBase() {
         }
 
     @Test
-    fun `the tx is looked up when the presenter is built before the trade is selected`() =
+    fun `the tx is looked up when the trade arrives after the presenter attached`() =
         runTest {
             // A failed lookup: a pending one would poll again every 20 s under advanceUntilIdle.
             coEvery { explorerServiceFacade.requestTx(any(), any()) } returns ExplorerResult(error = "e" to "m")
-            val presenter = BuyerStateMainChain3bPresenter(mainPresenter, tradesServiceFacade, explorerServiceFacade)
-            selectedTrade.value = tradeWithTx("trade-1", "txid", "address", 1000)
-
+            val presenter = createPresenter()
             presenter.onViewAttached()
+            advanceUntilIdle()
+
+            openTradeItems.value = listOf(tradeWithTx("trade-1", "txid", "address", 1000))
             advanceUntilIdle()
 
             coVerify(exactly = 1) { explorerServiceFacade.requestTx("txid", "address") }
+            presenter.onViewUnattaching()
         }
 
     @Test
-    fun `a tx amount from the previously attached trade is not compared with the next one`() =
+    fun `another open trade's tx is never looked up`() =
         runTest {
-            coEvery { explorerServiceFacade.requestTx("tx1", "a1") } returns
-                ExplorerResult(isConfirmed = true, outputValues = listOf(999L), error = null)
-            coEvery { explorerServiceFacade.requestTx("tx2", "a2") } coAnswers { awaitCancellation() }
-            coEvery { tradesServiceFacade.btcConfirmed(any()) } returns Result.success(Unit)
-            val presenter = BuyerStateMainChain3bPresenter(mainPresenter, tradesServiceFacade, explorerServiceFacade)
-            selectedTrade.value = tradeWithTx("trade-1", "tx1", "a1", 999)
+            coEvery { explorerServiceFacade.requestTx(any(), any()) } returns ExplorerResult(error = "e" to "m")
+            val trade2 = tradeWithTx("trade-2", "tx2", "a2", 1000)
+            openTradeItems.value = listOf(trade2)
+            val presenter = createPresenter()
+
             presenter.onViewAttached()
             advanceUntilIdle()
-            presenter.onViewUnattaching()
 
-            // Trade-2's own lookup is still pending when complete is tapped.
-            selectedTrade.value = tradeWithTx("trade-2", "tx2", "a2", 1000)
-            presenter.onViewAttached()
-            runCurrent()
-            presenter.onAction(MainChain3bUiAction.OnCtaClick)
-            runCurrent()
-
-            assertNull(presenter.uiState.value.amountNotMatchingDialogText)
-            coVerify(exactly = 1) { tradesServiceFacade.btcConfirmed("trade-2") }
+            coVerify(exactly = 0) { explorerServiceFacade.requestTx(any(), any()) }
             presenter.onViewUnattaching()
         }
 
@@ -96,8 +90,8 @@ class BuyerStateMainChain3bPresenterTest : PresentationKoinTestBase() {
         runTest {
             coEvery { explorerServiceFacade.requestTx("tx1", "a1") } returns
                 ExplorerResult(isConfirmed = true, outputValues = listOf(999L), error = null)
-            val presenter = BuyerStateMainChain3bPresenter(mainPresenter, tradesServiceFacade, explorerServiceFacade)
-            selectedTrade.value = tradeWithTx("trade-1", "tx1", "a1", 1000)
+            openTradeItems.value = listOf(tradeWithTx("trade-1", "tx1", "a1", 1000))
+            val presenter = createPresenter()
 
             presenter.onViewAttached()
             advanceUntilIdle()
@@ -110,8 +104,8 @@ class BuyerStateMainChain3bPresenterTest : PresentationKoinTestBase() {
         runTest {
             coEvery { explorerServiceFacade.requestTx("tx1", "a1") } returns
                 ExplorerResult(isConfirmed = true, outputValues = listOf(999L), error = null)
-            val presenter = BuyerStateMainChain3bPresenter(mainPresenter, tradesServiceFacade, explorerServiceFacade)
-            selectedTrade.value = tradeWithTx("trade-1", "tx1", "a1", 1000)
+            openTradeItems.value = listOf(tradeWithTx("trade-1", "tx1", "a1", 1000))
+            val presenter = createPresenter()
             presenter.onViewAttached()
             advanceUntilIdle()
 
@@ -123,7 +117,7 @@ class BuyerStateMainChain3bPresenterTest : PresentationKoinTestBase() {
         }
 
     @Test
-    fun `the mempool re-poll looks up the attached trade after the selection changes`() =
+    fun `the mempool re-poll looks up its own trade after another trade opens`() =
         runTest {
             // In the mempool, so it polls once; confirmed on the poll, so it stops.
             coEvery { explorerServiceFacade.requestTx(any(), any()) } returnsMany
@@ -131,17 +125,20 @@ class BuyerStateMainChain3bPresenterTest : PresentationKoinTestBase() {
                     ExplorerResult(isConfirmed = false, outputValues = listOf(1000L), error = null),
                     ExplorerResult(isConfirmed = true, outputValues = listOf(1000L), error = null),
                 )
-            val presenter = BuyerStateMainChain3bPresenter(mainPresenter, tradesServiceFacade, explorerServiceFacade)
-            selectedTrade.value = tradeWithTx("trade-1", "tx1", "a1", 1000)
+            val trade1 = tradeWithTx("trade-1", "tx1", "a1", 1000)
+            openTradeItems.value = listOf(trade1)
+            val presenter = createPresenter()
             presenter.onViewAttached()
             runCurrent()
 
-            selectedTrade.value = tradeWithTx("trade-2", "tx2", "a2", 1000)
+            val trade2 = tradeWithTx("trade-2", "tx2", "a2", 1000)
+            openTradeItems.value = listOf(trade1, trade2)
             advanceTimeBy(20_001)
             runCurrent()
 
             coVerify(exactly = 2) { explorerServiceFacade.requestTx("tx1", "a1") }
             coVerify(exactly = 0) { explorerServiceFacade.requestTx("tx2", any()) }
+            presenter.onViewUnattaching()
         }
 
     private fun tradeWithId(id: String): TradeItemPresentationModel =

@@ -466,7 +466,7 @@ class NodeTradesServiceFacadeTest : NodeKoinIntegrationTestBase() {
         }
 
     @Test
-    fun `cancel targets the given trade and not the selected one`() =
+    fun `cancel targets the given trade and not another open one`() =
         runTest {
             val tradeA = givenOpenTrade(TRADE_ID)
             val tradeB = givenOpenTrade(OTHER_TRADE_ID)
@@ -475,8 +475,6 @@ class NodeTradesServiceFacadeTest : NodeKoinIntegrationTestBase() {
             facade.activate()
             try {
                 runCurrent()
-                facade.selectOpenTrade(OTHER_TRADE_ID)
-
                 assertTrue(facade.cancelTrade(TRADE_ID).isSuccess)
 
                 verify(exactly = 1) { bisqEasyTradeService.cancelTrade(tradeA) }
@@ -515,26 +513,6 @@ class NodeTradesServiceFacadeTest : NodeKoinIntegrationTestBase() {
 
                 assertFailsWith<TradeNotFoundException> { facade.isAccountDataBanned(TRADE_ID, BANNED_DATA) }
                 verify(exactly = 0) { bisqEasyService.isAccountDataBanned(any()) }
-            } finally {
-                facade.deactivate()
-            }
-        }
-
-    @Test
-    fun `closing a trade clears the selection only when it is the selected one`() =
-        runTest {
-            trades.add(givenOpenTrade(TRADE_ID))
-            trades.add(givenOpenTrade(OTHER_TRADE_ID))
-            facade.activate()
-            try {
-                runCurrent()
-                facade.selectOpenTrade(OTHER_TRADE_ID)
-
-                assertTrue(facade.closeTrade(TRADE_ID).isSuccess)
-                assertEquals(OTHER_TRADE_ID, facade.selectedTrade.value?.tradeId)
-
-                assertTrue(facade.closeTrade(OTHER_TRADE_ID).isSuccess)
-                assertNull(facade.selectedTrade.value)
             } finally {
                 facade.deactivate()
             }
@@ -584,8 +562,6 @@ class NodeTradesServiceFacadeTest : NodeKoinIntegrationTestBase() {
             facade.activate()
             try {
                 runCurrent()
-                facade.selectOpenTrade(OTHER_TRADE_ID)
-
                 assertTrue(facade.sellerConfirmFiatReceipt(TRADE_ID).isSuccess)
 
                 verify(exactly = 1) { channelService.sendTradeLogMessage(match { "100 USD" in it }, any()) }
@@ -684,7 +660,7 @@ class NodeTradesServiceFacadeTest : NodeKoinIntegrationTestBase() {
             }
         }
 
-    /** An active facade with a Lightning trade selected, whose own side is the buyer. */
+    /** An active facade with an open Lightning trade, whose own side is the buyer. */
     private suspend fun TestScope.givenSelectedTrade(): BisqEasyTrade {
         val trade = givenOpenTrade(TRADE_ID)
         every { trade.isBuyer } returns true
@@ -698,7 +674,6 @@ class NodeTradesServiceFacadeTest : NodeKoinIntegrationTestBase() {
         every { channelService.sendTradeLogMessage(any(), any()) } returns CompletableFuture.completedFuture(null)
         facade.activate()
         runCurrent()
-        facade.selectOpenTrade(TRADE_ID)
         return trade
     }
 

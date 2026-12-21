@@ -15,8 +15,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * [awaitOpenTrade] is how a screen resolves the trade of its route: it reads the open trades and never
- * writes the shared selection, so two screens resolving different trades cannot disturb each other.
+ * [awaitOpenTrade] is how a screen resolves the trade of its route: it only reads the open trades, so two
+ * screens resolving different trades cannot disturb each other.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class AwaitOpenTradeTest {
@@ -41,13 +41,12 @@ class AwaitOpenTradeTest {
     }
 
     @Test
-    fun `a trade already in the list resolves without waiting and without being selected`() =
+    fun `a trade already in the list resolves without waiting`() =
         runTest {
             val item = tradeItem()
             val facade = facadeSyncing(MutableStateFlow(listOf(item)))
 
             assertEquals(item, facade.awaitOpenTrade(tradeId))
-            verify(exactly = 0) { facade.selectOpenTrade(any()) }
         }
 
     @Test

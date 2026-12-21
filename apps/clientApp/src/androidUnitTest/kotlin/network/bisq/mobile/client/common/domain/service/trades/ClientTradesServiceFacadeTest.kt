@@ -69,8 +69,8 @@ import kotlin.test.assertTrue
 /**
  * Covers the analytics wiring [ClientTradesServiceFacade] gets from [BaseTradesServiceFacade]:
  * `takeOffer` → `Taken`, the `trackedAction`-wrapped confirm steps, and `observeTradesForAnalytics`
- * on activation. The confirm/reject/cancel calls run without a selected trade, so `requireNotNull`
- * throws — but the tracked-action wiring executes first, which is what we're exercising here.
+ * on activation. The confirm/reject/cancel calls run on a trade that is not open, so they fail — but
+ * the tracked-action wiring executes first, which is what we're exercising here.
  */
 class ClientTradesServiceFacadeTest : ClientKoinIntegrationTestBase() {
     private lateinit var apiGateway: TradesApiGateway
@@ -208,7 +208,7 @@ class ClientTradesServiceFacadeTest : ClientKoinIntegrationTestBase() {
         }
 
     /**
-     * Screens, the selected trade, the trade chat and the notification observers all hold the trade object,
+     * Screens, the trade chat and the notification observers all hold the trade object,
      * so a reconnect snapshot must update it instead of replacing it with a new one.
      */
     @Test
@@ -217,12 +217,10 @@ class ClientTradesServiceFacadeTest : ClientKoinIntegrationTestBase() {
             withFreshMappingDtos { dtoFor ->
                 facade.handleTradeItemPresentationChange(listOf(dtoFor(TRADE_ID, INITIAL_STATE)), ModificationType.REPLACE)
                 val original = facade.openTradeItems.value.single()
-                facade.selectOpenTrade(TRADE_ID)
 
                 facade.handleTradeItemPresentationChange(listOf(dtoFor(TRADE_ID, LATER_STATE)), ModificationType.REPLACE)
 
                 assertSame(original, facade.openTradeItems.value.single())
-                assertSame(original, facade.selectedTrade.value)
                 val tradeModel = original.bisqEasyTradeModel
                 verify { tradeModel.setTradeState(LATER_STATE) }
             }
@@ -1059,7 +1057,7 @@ class ClientTradesServiceFacadeTest : ClientKoinIntegrationTestBase() {
     fun `an action on a trade that is not open fails with TradeNotFoundException and sends nothing`() =
         runTest {
             // A selection that must not be used as a fallback.
-            withOpenTrades(TRADE_ID, selected = TRADE_ID) {
+            withOpenTrades(TRADE_ID) {
                 val actions: List<suspend () -> Result<Unit>> =
                     listOf(
                         { facade.rejectTrade(MISSING_ID) },
@@ -1082,7 +1080,7 @@ class ClientTradesServiceFacadeTest : ClientKoinIntegrationTestBase() {
         }
 
     @Test
-    fun `every trade action sends the given trade id to the node, not the selected one`() =
+    fun `every trade action sends the given trade id to the node, not another open one`() =
         runTest {
             coEvery { apiGateway.rejectTrade(any()) } returns Result.success(Unit)
             coEvery { apiGateway.sellerSendsPaymentAccount(any(), any()) } returns Result.success(Unit)
@@ -1092,7 +1090,7 @@ class ClientTradesServiceFacadeTest : ClientKoinIntegrationTestBase() {
             coEvery { apiGateway.sellerConfirmBtcSent(any(), any()) } returns Result.success(Unit)
             coEvery { apiGateway.btcConfirmed(any()) } returns Result.success(Unit)
 
-            withOpenTrades(TRADE_ID, OTHER_TRADE_ID, selected = OTHER_TRADE_ID) {
+            withOpenTrades(TRADE_ID, OTHER_TRADE_ID) {
                 assertTrue(facade.rejectTrade(TRADE_ID).isSuccess)
                 assertTrue(facade.sellerSendsPaymentAccount(TRADE_ID, "data").isSuccess)
                 assertTrue(facade.buyerSendBitcoinPaymentData(TRADE_ID, "addr").isSuccess)
@@ -1110,17 +1108,17 @@ class ClientTradesServiceFacadeTest : ClientKoinIntegrationTestBase() {
                     apiGateway.sellerConfirmBtcSent(TRADE_ID, null)
                     apiGateway.btcConfirmed(TRADE_ID)
                 }
-                // Nothing went to the selected trade.
+                // Nothing went to the other open trade.
                 confirmVerified(apiGateway)
             }
         }
 
     @Test
-    fun `cancel targets the given trade and not the selected one`() =
+    fun `cancel targets the given trade and not another open one`() =
         runTest {
             coEvery { apiGateway.cancelTrade(TRADE_ID) } returns Result.success(Unit)
 
-            withOpenTrades(TRADE_ID, OTHER_TRADE_ID, selected = OTHER_TRADE_ID) {
+            withOpenTrades(TRADE_ID, OTHER_TRADE_ID) {
                 assertTrue(facade.cancelTrade(TRADE_ID).isSuccess)
 
                 coVerify(exactly = 1) { apiGateway.cancelTrade(TRADE_ID) }
@@ -1130,25 +1128,11 @@ class ClientTradesServiceFacadeTest : ClientKoinIntegrationTestBase() {
         }
 
     @Test
-    fun `closing a trade clears the selection only when it is the selected one`() =
-        runTest {
-            coEvery { apiGateway.closeTrade(any()) } returns Result.success(Unit)
-
-            withOpenTrades(TRADE_ID, OTHER_TRADE_ID, selected = OTHER_TRADE_ID) {
-                facade.closeTrade(TRADE_ID)
-                assertEquals(OTHER_TRADE_ID, facade.selectedTrade.value?.tradeId)
-
-                facade.closeTrade(OTHER_TRADE_ID)
-                assertNull(facade.selectedTrade.value)
-            }
-        }
-
-    @Test
     fun `account data banned check asks the node about the given trade`() =
         runTest {
             coEvery { apiGateway.isAccountDataBanned(TRADE_ID) } returns Result.success(AccountDataBannedResponse(banned = true))
 
-            withOpenTrades(TRADE_ID, OTHER_TRADE_ID, selected = OTHER_TRADE_ID) {
+            withOpenTrades(TRADE_ID, OTHER_TRADE_ID) {
                 assertTrue(facade.isAccountDataBanned(TRADE_ID, ACCOUNT_DATA))
 
                 coVerify(exactly = 0) { apiGateway.isAccountDataBanned(OTHER_TRADE_ID) }
@@ -1156,11 +1140,11 @@ class ClientTradesServiceFacadeTest : ClientKoinIntegrationTestBase() {
         }
 
     @Test
-    fun `account data banned check returns the node's answer for the selected trade`() =
+    fun `account data banned check returns the node's answer for the given trade`() =
         runTest {
             coEvery { apiGateway.isAccountDataBanned(TRADE_ID) } returns Result.success(AccountDataBannedResponse(banned = true))
 
-            withSelectedTrade {
+            withOneOpenTrade {
                 assertTrue(facade.isAccountDataBanned(TRADE_ID, ACCOUNT_DATA))
             }
         }
@@ -1170,7 +1154,7 @@ class ClientTradesServiceFacadeTest : ClientKoinIntegrationTestBase() {
         runTest {
             coEvery { apiGateway.isAccountDataBanned(TRADE_ID) } returns Result.success(AccountDataBannedResponse(banned = false))
 
-            withSelectedTrade {
+            withOneOpenTrade {
                 assertFalse(facade.isAccountDataBanned(TRADE_ID, ACCOUNT_DATA))
             }
         }
@@ -1180,7 +1164,7 @@ class ClientTradesServiceFacadeTest : ClientKoinIntegrationTestBase() {
         runTest {
             coEvery { apiGateway.isAccountDataBanned(TRADE_ID) } returns Result.failure(IllegalStateException("offline"))
 
-            withSelectedTrade {
+            withOneOpenTrade {
                 assertFailsWith<IllegalStateException> { facade.isAccountDataBanned(TRADE_ID, ACCOUNT_DATA) }
             }
         }
@@ -1192,7 +1176,7 @@ class ClientTradesServiceFacadeTest : ClientKoinIntegrationTestBase() {
             val timeout = assertIs<TimeoutCancellationException>(runCatching { withTimeout(1) { awaitCancellation() } }.exceptionOrNull())
             coEvery { apiGateway.isAccountDataBanned(TRADE_ID) } returns Result.failure(timeout)
 
-            withSelectedTrade {
+            withOneOpenTrade {
                 val thrown = assertFailsWith<Throwable> { facade.isAccountDataBanned(TRADE_ID, ACCOUNT_DATA) }
                 // The caller is not cancelled, so the timeout must surface as a failure.
                 assertFalse(thrown is CancellationException)
@@ -1207,7 +1191,7 @@ class ClientTradesServiceFacadeTest : ClientKoinIntegrationTestBase() {
             coEvery { stallClockRepository.fetch() } returns
                 TradeStallClockMap(mapOf(TRADE_ID to TradeStallClockEntry(BisqEasyTradeStateEnum.INIT.name, transitionAtMs = 0)))
 
-            withSelectedTrade {
+            withOneOpenTrade {
                 assertTrue(facade.cancelTradeForBannedAccountData(TRADE_ID).isSuccess)
 
                 coVerify(exactly = 1) { apiGateway.cancelTrade(TRADE_ID) }
@@ -1227,7 +1211,7 @@ class ClientTradesServiceFacadeTest : ClientKoinIntegrationTestBase() {
         runTest {
             coEvery { apiGateway.cancelTrade(TRADE_ID) } returns Result.success(Unit)
 
-            withSelectedTrade {
+            withOneOpenTrade {
                 assertTrue(facade.cancelTradeForBannedAccountData(TRADE_ID).isSuccess)
 
                 coVerify(exactly = 1) { cancelReasonRepository.setReason(TRADE_ID, TradeCancelReason.BANNED_ACCOUNT_DATA) }
@@ -1239,7 +1223,7 @@ class ClientTradesServiceFacadeTest : ClientKoinIntegrationTestBase() {
         runTest {
             coEvery { apiGateway.cancelTrade(TRADE_ID) } returns Result.success(Unit)
 
-            withSelectedTrade {
+            withOneOpenTrade {
                 assertTrue(facade.cancelTradeForBannedAccountData(TRADE_ID).isSuccess)
 
                 coVerifyOrder {
@@ -1255,7 +1239,7 @@ class ClientTradesServiceFacadeTest : ClientKoinIntegrationTestBase() {
         runTest {
             coEvery { apiGateway.cancelTrade(TRADE_ID) } returns Result.failure(IllegalStateException("offline"))
 
-            withSelectedTrade {
+            withOneOpenTrade {
                 assertTrue(facade.cancelTradeForBannedAccountData(TRADE_ID).isFailure)
 
                 coVerifyOrder {
@@ -1270,7 +1254,7 @@ class ClientTradesServiceFacadeTest : ClientKoinIntegrationTestBase() {
         runTest {
             coEvery { apiGateway.cancelTrade(TRADE_ID) } coAnswers { awaitCancellation() }
 
-            withSelectedTrade {
+            withOneOpenTrade {
                 val cancel = launch { facade.cancelTradeForBannedAccountData(TRADE_ID) }
                 runCurrent()
                 cancel.cancelAndJoin()
@@ -1288,7 +1272,7 @@ class ClientTradesServiceFacadeTest : ClientKoinIntegrationTestBase() {
             coEvery { apiGateway.cancelTrade(TRADE_ID) } returns Result.success(Unit)
             coEvery { cancelReasonRepository.setReason(any(), any()) } throws IllegalStateException("disk full")
 
-            withSelectedTrade {
+            withOneOpenTrade {
                 assertTrue(facade.cancelTradeForBannedAccountData(TRADE_ID).isSuccess)
             }
         }
@@ -1298,7 +1282,7 @@ class ClientTradesServiceFacadeTest : ClientKoinIntegrationTestBase() {
         runTest {
             coEvery { apiGateway.cancelTrade(TRADE_ID) } returns Result.success(Unit)
 
-            withSelectedTrade {
+            withOneOpenTrade {
                 assertTrue(facade.cancelTrade(TRADE_ID, AnalyticsEvent.Trade.InterruptReason.PRICE_MOVED).isSuccess)
 
                 coVerify(exactly = 0) { cancelReasonRepository.setReason(any(), any()) }
@@ -1314,13 +1298,12 @@ class ClientTradesServiceFacadeTest : ClientKoinIntegrationTestBase() {
     /** A trade DTO that only answers its trade id, which is what the trades handler matches on. */
     private fun tradeDto(tradeId: String): TradeItemPresentationDto = mockk { every { trade.id } returns tradeId }
 
-    /** Runs [block] on an activated facade whose selected trade is [TRADE_ID]. */
-    private suspend fun TestScope.withSelectedTrade(block: suspend () -> Unit) = withOpenTrades(TRADE_ID, selected = TRADE_ID, block = block)
+    /** Runs [block] on an activated facade whose one open trade is [TRADE_ID]. */
+    private suspend fun TestScope.withOneOpenTrade(block: suspend () -> Unit) = withOpenTrades(TRADE_ID, block = block)
 
-    /** Runs [block] on an activated facade with one open trade per id and [selected] as the selected trade. */
+    /** Runs [block] on an activated facade with one open trade per id. */
     private suspend fun TestScope.withOpenTrades(
         vararg tradeIds: String,
-        selected: String,
         block: suspend () -> Unit,
     ) = withOpenTradeDtos(*tradeIds) { dtos ->
         coEvery { webSocketClientService.subscribe(any(), any()) } returns WebSocketEventObserver()
@@ -1328,7 +1311,6 @@ class ClientTradesServiceFacadeTest : ClientKoinIntegrationTestBase() {
             facade.activate()
             runCurrent()
             facade.handleTradeItemPresentationChange(dtos, ModificationType.REPLACE)
-            facade.selectOpenTrade(selected)
             block()
         } finally {
             // Always: a failed assertion would otherwise leave the analytics ticker spinning.

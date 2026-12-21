@@ -14,6 +14,7 @@ import network.bisq.mobile.data.replicated.offer.price.spec.FixPriceSpecVO
 import network.bisq.mobile.data.replicated.presentation.open_trades.TradeItemPresentationModel
 import network.bisq.mobile.data.replicated.security.keys.PubKeyVO
 import network.bisq.mobile.data.replicated.security.keys.PublicKeyVO
+import network.bisq.mobile.data.replicated.trade.TradeRoleEnum
 import network.bisq.mobile.data.replicated.trade.bisq_easy.BisqEasyTradeModel
 import network.bisq.mobile.data.replicated.trade.bisq_easy.BisqEasyTradePartyVO
 import network.bisq.mobile.data.replicated.trade.bisq_easy.protocol.BisqEasyTradeStateEnum
@@ -22,7 +23,7 @@ import network.bisq.mobile.data.replicated.user.profile.createMockUserProfile
 import network.bisq.mobile.data.replicated.user.reputation.ReputationScoreVO
 
 internal data class TradeDetailsHeaderTestHarness(
-    val selectedTrade: MutableStateFlow<TradeItemPresentationModel?>,
+    val trade: TradeItemPresentationModel,
     val tradeStateFlow: MutableStateFlow<BisqEasyTradeStateEnum>,
     val isInMediationFlow: MutableStateFlow<Boolean>,
     val paymentProofFlow: MutableStateFlow<String?>,
@@ -41,6 +42,7 @@ internal fun createTradeDetailsHeaderTestHarness(isSeller: Boolean): TradeDetail
 
     val tradeModel = mockk<BisqEasyTradeModel>(relaxed = true)
     every { tradeModel.isSeller } returns isSeller
+    every { tradeModel.tradeRole } returns if (isSeller) TradeRoleEnum.SELLER_AS_TAKER else TradeRoleEnum.BUYER_AS_TAKER
     every { tradeModel.tradeState } returns tradeStateFlow
     every { tradeModel.takeOfferDate } returns 1_000_000L
     every { tradeModel.paymentProof } returns paymentProofFlow
@@ -98,9 +100,8 @@ internal fun createTradeDetailsHeaderTestHarness(isSeller: Boolean): TradeDetail
     every { model.quoteCurrencyCode } returns "USD"
     every { model.bitcoinSettlementMethod } returns "LIGHTNING"
 
-    val selectedTrade = MutableStateFlow<TradeItemPresentationModel?>(model)
     return TradeDetailsHeaderTestHarness(
-        selectedTrade = selectedTrade,
+        trade = model,
         tradeStateFlow = tradeStateFlow,
         isInMediationFlow = isInMediationFlow,
         paymentProofFlow = paymentProofFlow,

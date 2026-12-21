@@ -17,7 +17,6 @@ import network.bisq.mobile.presentation.main.MainPresenter
 object MainPresenterTestFactory {
     fun create(
         openTradeItems: StateFlow<List<TradeItemPresentationModel>> = MutableStateFlow(emptyList()),
-        selectedTrade: StateFlow<TradeItemPresentationModel?> = MutableStateFlow(null),
         ignoredProfileIds: StateFlow<Set<String>> = MutableStateFlow(emptySet()),
         languageCode: StateFlow<String> = MutableStateFlow("en"),
         useAnimations: StateFlow<Boolean> = MutableStateFlow(false),
@@ -28,7 +27,6 @@ object MainPresenterTestFactory {
     ): MainPresenter {
         val tradesServiceFacade = mockk<TradesServiceFacade>(relaxed = true)
         every { tradesServiceFacade.openTradeItems } returns openTradeItems
-        every { tradesServiceFacade.selectedTrade } returns selectedTrade
         every { tradesServiceFacade.closedTradesChangeTick } returns MutableStateFlow(0)
 
         val userProfileServiceFacade = mockk<UserProfileServiceFacade>(relaxed = true)

@@ -23,7 +23,6 @@ import network.bisq.mobile.domain.model.trade.TradeSort
 internal open class FakeTradesServiceFacade(
     private val takeOfferResult: Result<String> = Result.success("trade-1"),
 ) : TradesServiceFacade {
-    override val selectedTrade: StateFlow<TradeItemPresentationModel?> = MutableStateFlow(null)
     override val openTradeItems: StateFlow<List<TradeItemPresentationModel>> = MutableStateFlow(emptyList())
     override val closedTradesChangeTick: StateFlow<Int> = MutableStateFlow(0)
     override val openTradesSynced: StateFlow<Boolean> = MutableStateFlow(true)
@@ -46,8 +45,6 @@ internal open class FakeTradesServiceFacade(
         takeOfferStatus: MutableStateFlow<TakeOfferStatus?>,
         takeOfferErrorMessage: MutableStateFlow<String?>,
     ): Result<String> = takeOfferResult
-
-    override fun selectOpenTrade(tradeId: String) {}
 
     override suspend fun rejectTrade(
         tradeId: String,
@@ -88,6 +85,4 @@ internal open class FakeTradesServiceFacade(
     ): Result<Unit> = Result.success(Unit)
 
     override suspend fun btcConfirmed(tradeId: String): Result<Unit> = Result.success(Unit)
-
-    override fun resetSelectedTradeToNull() {}
 }

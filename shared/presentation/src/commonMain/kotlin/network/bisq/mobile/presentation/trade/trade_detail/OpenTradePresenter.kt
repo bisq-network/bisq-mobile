@@ -22,7 +22,7 @@ import network.bisq.mobile.data.replicated.trade.bisq_easy.protocol.BisqEasyTrad
 import network.bisq.mobile.data.replicated.trade.bisq_easy.protocol.isAborted
 import network.bisq.mobile.data.replicated.user.profile.UserProfileVOExtension.id
 import network.bisq.mobile.data.service.trades.TradesServiceFacade
-import network.bisq.mobile.data.service.trades.selectOpenTradeWhenSynced
+import network.bisq.mobile.data.service.trades.awaitOpenTrade
 import network.bisq.mobile.data.service.user_profile.UserProfileServiceFacade
 import network.bisq.mobile.domain.repository.TradeReadStateRepository
 import network.bisq.mobile.domain.service.community.CommunityHubService
@@ -40,7 +40,9 @@ class OpenTradePresenter(
     private val tradesServiceFacade: TradesServiceFacade,
     private val userProfileServiceFacade: UserProfileServiceFacade,
     private val communityHubService: CommunityHubService,
+    val headerPresenter: TradeDetailsHeaderPresenter,
     val tradeFlowPresenter: TradeFlowPresenter,
+    val interruptedTradePresenter: InterruptedTradePresenter,
 ) : BasePresenter(mainPresenter) {
     private companion object {
         const val OUT_OF_SYNC_RECHECK_MS = 30_000L
@@ -137,7 +139,14 @@ class OpenTradePresenter(
         tradeJob?.cancel()
         tradeJob =
             presenterScope.launch {
-                val currentTrade = tradesServiceFacade.selectOpenTradeWhenSynced(tradeId)
+                val currentTrade = tradesServiceFacade.awaitOpenTrade(tradeId)
+                if (currentTrade != null) {
+                    // Each of these can show an ended trade, which may have left the open trades before it attaches.
+                    headerPresenter.bindTrade(currentTrade)
+                    tradeFlowPresenter.bindTrade(currentTrade)
+                    interruptedTradePresenter.bindTrade(currentTrade)
+                    tradeFlowPresenter.state4Presenter.bindTrade(currentTrade)
+                }
                 _uiState.update { it.copy(trade = currentTrade) }
                 if (currentTrade == null) {
                     log.w { "OpenTradePresenter.initialize could not resolve trade ${tradeId.take(8)}: absent from the synced open trades, or the sync failed - skipping flow collection" }
@@ -201,7 +210,14 @@ class OpenTradePresenter(
             )
         }
 
+        // First, so a child failing to release cannot keep this presenter and its re-check ticker alive.
         super.onViewUnattaching()
+
+        // Built with this screen, but those that never showed have no view of their own to release them.
+        headerPresenter.onViewUnattaching()
+        tradeFlowPresenter.onViewUnattaching()
+        tradeFlowPresenter.tradeStatesProvider.releaseAll()
+        interruptedTradePresenter.onViewUnattaching()
     }
 
     fun onAction(action: OpenTradeUiAction) {

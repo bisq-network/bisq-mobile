@@ -143,9 +143,6 @@ class NodeTradesServiceFacade(
         _closedTradesChangeTick.update { it + 1 }
     }
 
-    private val _selectedTrade = MutableStateFlow<TradeItemPresentationModel?>(null)
-    override val selectedTrade: StateFlow<TradeItemPresentationModel?> = _selectedTrade.asStateFlow()
-
     // Misc
     private var tradesPin: Pin? = null
     private var channelsPin: Pin? = null
@@ -213,7 +210,6 @@ class NodeTradesServiceFacade(
         unbindAllPinsByTradeId()
         _openTradeItems.value = emptyList()
         bumpClosedTradesTick()
-        _selectedTrade.value = null
 
         super.deactivate()
     }
@@ -258,10 +254,6 @@ class NodeTradesServiceFacade(
             currentCoroutineContext().ensureActive()
             return Result.failure(e)
         }
-    }
-
-    override fun selectOpenTrade(tradeId: String) {
-        _selectedTrade.value = findOpenTrade(tradeId)
     }
 
     override suspend fun rejectTrade(
@@ -331,7 +323,6 @@ class NodeTradesServiceFacade(
                 val peerUserProfile = channel.peer
                 bisqEasyTradeService.closeTrade(trade, myUserProfile, peerUserProfile)
                 leavePrivateChatManager.leaveChannel(channel)
-                _selectedTrade.update { if (it?.tradeId == tradeId) null else it }
             }
         }
 
@@ -462,10 +453,6 @@ class NodeTradesServiceFacade(
                 }
             }
         }
-
-    override fun resetSelectedTradeToNull() {
-        _selectedTrade.value = null
-    }
 
     override suspend fun getClosedTradesPaginated(
         params: PaginationParams,
@@ -877,7 +864,6 @@ class NodeTradesServiceFacade(
     private fun handleClearTradesAndChannels() {
         synchronized(tradeItemsLock) {
             _openTradeItems.value = emptyList()
-            _selectedTrade.value = null
             unbindAllPinsByTradeId()
         }
     }

@@ -1,6 +1,7 @@
 package network.bisq.mobile.presentation.trade.trade_detail.states.common
 
 import io.mockk.mockk
+import io.mockk.verify
 import network.bisq.mobile.presentation.trade.trade_detail.TradeFlowPresenter.TradePhaseState
 import kotlin.test.Test
 import kotlin.test.assertSame
@@ -37,6 +38,29 @@ class TradeStatesProviderTest {
         assertSame(sellerState2aPresenter, provider.presenterForPhase(TradePhaseState.SELLER_STATE2A))
         assertSame(buyerState2bPresenter, provider.presenterForPhase(TradePhaseState.BUYER_STATE2B))
         assertSame(buyerState3aPresenter, provider.presenterForPhase(TradePhaseState.BUYER_STATE3A))
+    }
+
+    @Test
+    fun `releasing all releases every step once`() {
+        provider.releaseAll()
+
+        with(provider) {
+            listOf(
+                sellerState1Presenter,
+                sellerState2aPresenter,
+                sellerState2bPresenter,
+                sellerState3aPresenter,
+                sellerStateMainChain3bPresenter,
+                sellerStateLightning3bPresenter,
+                state4Presenter,
+                buyerState1aPresenter,
+                buyerState2aPresenter,
+                buyerState2bPresenter,
+                buyerState3aPresenter,
+                buyerStateMainChain3bPresenter,
+                buyerStateLightning3bPresenter,
+            )
+        }.forEach { step -> verify(exactly = 1) { step.onViewUnattaching() } }
     }
 
     @Test

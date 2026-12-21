@@ -26,14 +26,16 @@ import network.bisq.mobile.data.replicated.presentation.open_trades.TradeItemPre
 import network.bisq.mobile.data.service.trades.TradesServiceFacade
 import network.bisq.mobile.data.service.user_profile.UserProfileServiceFacade
 import network.bisq.mobile.domain.utils.redactedSummary
-import network.bisq.mobile.presentation.common.ui.base.BasePresenter
+import network.bisq.mobile.domain.utils.resultCatching
 import network.bisq.mobile.presentation.main.MainPresenter
+import network.bisq.mobile.presentation.trade.trade_detail.states.common.TradeStepPresenter
 
 class BuyerState2aPresenter(
     mainPresenter: MainPresenter,
-    private val tradesServiceFacade: TradesServiceFacade,
+    tradesServiceFacade: TradesServiceFacade,
     private val userProfileServiceFacade: UserProfileServiceFacade,
-) : BasePresenter(mainPresenter) {
+    tradeId: String,
+) : TradeStepPresenter(mainPresenter, tradesServiceFacade, tradeId) {
     private val _uiState = MutableStateFlow(BuyerState2aUiState())
     val uiState: StateFlow<BuyerState2aUiState> = _uiState.asStateFlow()
 
@@ -74,13 +76,12 @@ class BuyerState2aPresenter(
     }
 
     /**
-     * Emits the banned check for the account data of the trade selected when the step attached, pending
-     * first; nothing while no trade is selected. A later selection belongs to another screen and must not
-     * take over what this step shows, checks and confirms.
+     * Emits the banned check for the account data of this step's trade, pending first; nothing while the
+     * trade is not known yet.
      */
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun accountDataChecks(): Flow<AccountDataCheck?> =
-        combine(tradesServiceFacade.selectedTrade.filterNotNull().take(1), recheck) { trade, _ -> trade }
+        combine(trade.filterNotNull().take(1), recheck) { trade, _ -> trade }
             .flatMapLatest { trade ->
                 trade.bisqEasyTradeModel.paymentAccountData
                     .transformLatest<String?, AccountDataCheck?> { data ->
@@ -186,9 +187,10 @@ class BuyerState2aPresenter(
             if (isAccountDataClean(tradeId, accountData)) {
                 // NonCancellable: a detach mid-request must still record the confirm before the guard reopens.
                 withContext(NonCancellable) {
-                    tradesServiceFacade
-                        .buyerConfirmFiatSent(tradeId)
+                    // A thrown exception counts as a failure: the scope's handler would only log it.
+                    resultCatching { tradesServiceFacade.buyerConfirmFiatSent(tradeId).getOrThrow() }
                         .onSuccess { confirmedTradeId.value = tradeId }
+                        .onFailure { handleError(it) }
                 }
             } else {
                 // The restarted check shows the warning if banned, or retries until it answers.

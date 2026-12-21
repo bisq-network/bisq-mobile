@@ -30,20 +30,19 @@ import network.bisq.mobile.domain.repository.TradeReadStateRepository
 import network.bisq.mobile.domain.utils.redactedSummary
 import network.bisq.mobile.domain.utils.resultCatching
 import network.bisq.mobile.i18n.i18n
-import network.bisq.mobile.presentation.common.ui.base.BasePresenter
 import network.bisq.mobile.presentation.common.ui.components.organisms.SnackbarType
 import network.bisq.mobile.presentation.common.ui.error.GenericErrorHandler
 import network.bisq.mobile.presentation.main.MainPresenter
+import network.bisq.mobile.presentation.trade.trade_detail.states.common.TradeStepPresenter
 
 class InterruptedTradePresenter(
     mainPresenter: MainPresenter,
-    private val tradesServiceFacade: TradesServiceFacade,
+    tradesServiceFacade: TradesServiceFacade,
     private val mediationServiceFacade: MediationServiceFacade,
     private val tradeReadStateRepository: TradeReadStateRepository,
     private val tradeCancelReasonRepository: TradeCancelReasonRepository,
-) : BasePresenter(mainPresenter) {
-    private val selectedTrade: StateFlow<TradeItemPresentationModel?> get() = tradesServiceFacade.selectedTrade
-
+    tradeId: String,
+) : TradeStepPresenter(mainPresenter, tradesServiceFacade, tradeId) {
     private val _uiState = MutableStateFlow(InterruptedTradeUiState())
     val uiState: StateFlow<InterruptedTradeUiState> = _uiState.asStateFlow()
 
@@ -51,14 +50,15 @@ class InterruptedTradePresenter(
     private val closeTradeGuard = MutableStateFlow(true)
     private val reportToMediatorGuard = MutableStateFlow(true)
 
-    // The trade this pane acts on: the one selected when it attached, which is the trade on screen.
-    // A later selection belongs to another screen and must not redirect a close or a mediation request.
-    private var attachedTrade: TradeItemPresentationModel? = null
-
     override fun onViewAttached() {
         super.onViewAttached()
-        val trade = requireNotNull(selectedTrade.value)
-        attachedTrade = trade
+        combine(closeTradeGuard, reportToMediatorGuard) { closeEnabled, reportEnabled ->
+            _uiState.update { it.copy(isCloseTradeEnabled = closeEnabled, isReportToMediatorEnabled = reportEnabled) }
+        }.launchIn(presenterScope)
+        whenTradeAvailable(::observeTrade)
+    }
+
+    private fun observeTrade(trade: TradeItemPresentationModel) {
         val cancelReason =
             tradeCancelReasonRepository.data
                 .map { it.map[trade.tradeId] }
@@ -76,14 +76,10 @@ class InterruptedTradePresenter(
         trade.bisqEasyOpenTradeChannelModel.isInMediation
             .onEach { isInMediation -> _uiState.update { it.copy(isInMediation = isInMediation) } }
             .launchIn(presenterScope)
-        combine(closeTradeGuard, reportToMediatorGuard) { closeEnabled, reportEnabled ->
-            _uiState.update { it.copy(isCloseTradeEnabled = closeEnabled, isReportToMediatorEnabled = reportEnabled) }
-        }.launchIn(presenterScope)
     }
 
     override fun onViewUnattaching() {
         reset()
-        attachedTrade = null
         super.onViewUnattaching()
     }
 
@@ -154,14 +150,12 @@ class InterruptedTradePresenter(
     }
 
     private fun onCloseTrade() {
-        val trade = attachedTrade ?: return
-
         guardedSuspendAction(
             closeTradeGuard,
             "onCloseTrade",
             reEnableGuardOnComplete = false,
         ) {
-            val result = tradesServiceFacade.closeTrade(trade.tradeId)
+            val result = tradesServiceFacade.closeTrade(tradeId)
             if (result.isFailure) {
                 val msg =
                     when (val exception = result.exceptionOrNull()) {
@@ -176,7 +170,7 @@ class InterruptedTradePresenter(
                 withContext(Dispatchers.IO) {
                     // On success, clear read state. If this fails, report but still navigate back.
                     resultCatching {
-                        tradeReadStateRepository.clearId(trade.tradeId)
+                        tradeReadStateRepository.clearId(tradeId)
                     }.onFailure { ex ->
                         GenericErrorHandler.handleGenericError(
                             "mobile.bisqEasy.openTrades.clearReadState.failed".i18n(ex.message ?: ""),
@@ -184,7 +178,7 @@ class InterruptedTradePresenter(
                     }
                     // Not user facing: a leftover reason only matters for a trade that is gone.
                     resultCatching {
-                        tradeCancelReasonRepository.clearId(trade.tradeId)
+                        tradeCancelReasonRepository.clearId(tradeId)
                     }.onFailure { ex -> log.w { "Failed to clear the cancel reason: ${ex.redactedSummary()}" } }
                 }
 
@@ -194,7 +188,7 @@ class InterruptedTradePresenter(
     }
 
     private fun onReportToMediator() {
-        val trade = attachedTrade ?: return
+        val trade = trade.value ?: return
 
         guardedSuspendAction(reportToMediatorGuard, "onReportToMediator") {
             mediationServiceFacade

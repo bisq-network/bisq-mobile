@@ -34,9 +34,9 @@ import kotlin.test.assertEquals
 
 /**
  * The trade chat screen shows the trade of its route, and what the user sends or reacts with there has to
- * reach that trade's peer, whatever else moved the shared trade selection meanwhile. A take-offer that
- * completes while its review screen is still composed under the chat (the enter transition of a chat
- * notification tap) selects the new trade after the chat selected its own.
+ * reach that trade's peer, whatever other trade opens meanwhile. A take-offer that completes while its
+ * review screen is still composed under the chat (the enter transition of a chat notification tap) opens
+ * its new trade after the chat resolved its own.
  *
  * Real presenter on the real Connect facade: the presenter knows which trade the screen shows, the facade
  * decides which channel a message goes to.
@@ -45,8 +45,7 @@ import kotlin.test.assertEquals
 class ClientTradeChatTradeSwitchTest : ClientKoinIntegrationTestBase() {
     private val tradeA = openTrade(TRADE_A)
     private val tradeC = openTrade(TRADE_C)
-    private val openTradeItems = MutableStateFlow(listOf(tradeA, tradeC))
-    private val selectedTrade = MutableStateFlow<TradeItemPresentationModel?>(null)
+    private val openTradeItems = MutableStateFlow(listOf(tradeA))
 
     private val tradesServiceFacade: TradesServiceFacade = mockk(relaxed = true)
     private val userProfileServiceFacade: UserProfileServiceFacade = mockk(relaxed = true)
@@ -60,10 +59,6 @@ class ClientTradeChatTradeSwitchTest : ClientKoinIntegrationTestBase() {
         every { tradesServiceFacade.openTradeItems } returns openTradeItems
         every { tradesServiceFacade.openTradesSynced } returns MutableStateFlow(true)
         every { tradesServiceFacade.openTradesSyncFailed } returns MutableStateFlow(false)
-        every { tradesServiceFacade.selectedTrade } returns selectedTrade
-        every { tradesServiceFacade.selectOpenTrade(any()) } answers {
-            selectedTrade.value = openTradeItems.value.find { it.tradeId == firstArg<String>() }
-        }
         every { userProfileServiceFacade.userProfiles } returns MutableStateFlow(emptyList())
         every { userProfileServiceFacade.ignoredProfileIds } returns MutableStateFlow(emptySet())
         every { settingsRepository.data } returns MutableStateFlow(Settings())
@@ -105,9 +100,9 @@ class ClientTradeChatTradeSwitchTest : ClientKoinIntegrationTestBase() {
     }
 
     @Test
-    fun `a message sent on trade A's chat reaches trade A after another trade is selected`() =
+    fun `a message sent on trade A's chat reaches trade A after another trade opens`() =
         runTest {
-            openChatOnTradeAThenSelectTradeC()
+            openChatOnTradeAThenOpenTradeC()
 
             presenter.onAction(TradeChatUiAction.OnSendMessage("hello"))
             advanceUntilIdle()
@@ -117,9 +112,9 @@ class ClientTradeChatTradeSwitchTest : ClientKoinIntegrationTestBase() {
         }
 
     @Test
-    fun `a reaction added on trade A's chat reaches trade A after another trade is selected`() =
+    fun `a reaction added on trade A's chat reaches trade A after another trade opens`() =
         runTest {
-            openChatOnTradeAThenSelectTradeC()
+            openChatOnTradeAThenOpenTradeC()
 
             presenter.onAction(TradeChatUiAction.OnAddReaction(message(), ReactionEnum.THUMBS_UP))
             advanceUntilIdle()
@@ -129,9 +124,9 @@ class ClientTradeChatTradeSwitchTest : ClientKoinIntegrationTestBase() {
         }
 
     @Test
-    fun `a reaction removed on trade A's chat is removed on trade A after another trade is selected`() =
+    fun `a reaction removed on trade A's chat is removed on trade A after another trade opens`() =
         runTest {
-            openChatOnTradeAThenSelectTradeC()
+            openChatOnTradeAThenOpenTradeC()
             val reaction = mockk<BisqEasyOpenTradeMessageReaction>(relaxed = true)
 
             presenter.onAction(TradeChatUiAction.OnRemoveReaction(message(), reaction))
@@ -141,8 +136,8 @@ class ClientTradeChatTradeSwitchTest : ClientKoinIntegrationTestBase() {
             coVerify(exactly = 0) { apiGateway.removeChatMessageReaction(channelId(TRADE_C), any(), any()) }
         }
 
-    /** The chat opens on trade A, then a completed take-offer selects its new trade C, as `TakeOfferCoordinator` does. */
-    private fun TestScope.openChatOnTradeAThenSelectTradeC() {
+    /** The chat opens on trade A, then a completed take-offer opens its new trade C. */
+    private fun TestScope.openChatOnTradeAThenOpenTradeC() {
         presenter.initialize(TRADE_A)
         advanceUntilIdle()
         assertEquals(
@@ -151,7 +146,7 @@ class ClientTradeChatTradeSwitchTest : ClientKoinIntegrationTestBase() {
                 ?.tradeId,
         )
 
-        tradesServiceFacade.selectOpenTrade(TRADE_C)
+        openTradeItems.value = listOf(tradeA, tradeC)
         advanceUntilIdle()
     }
 
