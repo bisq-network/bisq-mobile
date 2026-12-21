@@ -210,13 +210,14 @@ class OpenTradePresenter(
             )
         }
 
+        // First, so a child failing to release cannot keep this presenter and its re-check ticker alive.
+        super.onViewUnattaching()
+
         // Built with this screen, but those that never showed have no view of their own to release them.
         headerPresenter.onViewUnattaching()
         tradeFlowPresenter.onViewUnattaching()
         tradeFlowPresenter.tradeStatesProvider.releaseAll()
         interruptedTradePresenter.onViewUnattaching()
-
-        super.onViewUnattaching()
     }
 
     fun onAction(action: OpenTradeUiAction) {

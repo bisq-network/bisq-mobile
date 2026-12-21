@@ -44,6 +44,7 @@ import org.koin.core.module.Module
 import org.koin.dsl.module
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -210,9 +211,7 @@ class OpenTradeScreenTradeSwitchUiTest : PresentationKoinComposeTestBase() {
      */
     @Test
     fun `closing the screen leaves no presenter registered, including the ones that never showed`() {
-        val registered = mutableListOf<BasePresenter>()
-        every { mainPresenter["registerChild"](any<BasePresenter>()) } answers { registered.add(firstArg()) }
-        every { mainPresenter["unregisterChild"](any<BasePresenter>()) } answers { registered.remove(firstArg<BasePresenter>()) }
+        val registered = trackRegisteredPresenters()
         var isOpen by mutableStateOf(true)
         setTestContent { if (isOpen) OpenTradeScreen(TRADE_A) }
         composeTestRule.waitForIdle()
@@ -222,6 +221,29 @@ class OpenTradeScreenTradeSwitchUiTest : PresentationKoinComposeTestBase() {
         composeTestRule.waitForIdle()
 
         assertEquals(emptyList(), registered.map { it::class.simpleName })
+    }
+
+    @Test
+    fun `a step failing to release does not keep the screen's own presenter registered`() {
+        val registered = trackRegisteredPresenters()
+        var isOpen by mutableStateOf(true)
+        setTestContent { if (isOpen) OpenTradeScreen(TRADE_A) }
+        composeTestRule.waitForIdle()
+        val step = openTradePresenter.tradeFlowPresenter.tradeStatesProvider.sellerState1Presenter
+        every { step.onViewUnattaching() } throws IllegalStateException("release failed")
+
+        isOpen = false
+        composeTestRule.waitForIdle()
+
+        assertFalse(openTradePresenter in registered)
+    }
+
+    /** The presenters currently registered with the main presenter, kept up to date. */
+    private fun trackRegisteredPresenters(): List<BasePresenter> {
+        val registered = mutableListOf<BasePresenter>()
+        every { mainPresenter["registerChild"](any<BasePresenter>()) } answers { registered.add(firstArg()) }
+        every { mainPresenter["unregisterChild"](any<BasePresenter>()) } answers { registered.remove(firstArg<BasePresenter>()) }
+        return registered
     }
 
     private fun headerPresenter(tradeId: String) =
