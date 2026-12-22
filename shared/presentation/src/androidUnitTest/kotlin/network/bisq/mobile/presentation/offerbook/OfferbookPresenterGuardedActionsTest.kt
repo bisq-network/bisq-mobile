@@ -4,6 +4,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.spyk
 import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,6 +42,7 @@ import network.bisq.mobile.presentation.common.test_utils.MainPresenterTestFacto
 import network.bisq.mobile.presentation.common.test_utils.TestApplicationLifecycleService
 import network.bisq.mobile.presentation.common.test_utils.testOffersBelowReputationService
 import network.bisq.mobile.presentation.common.ui.base.GlobalUiManager
+import network.bisq.mobile.presentation.common.ui.components.organisms.SnackbarType
 import network.bisq.mobile.presentation.common.ui.navigation.NavRoute
 import network.bisq.mobile.presentation.main.MainPresenter
 import network.bisq.mobile.presentation.offer.MissingPriceQuoteException
@@ -61,7 +63,8 @@ class OfferbookPresenterGuardedActionsTest : PlatformPresentationKoinTestBase() 
     override fun beforeStartKoin() {
         super.beforeStartKoin()
         previousDemoState = ApplicationBootstrapFacade.isDemo
-        globalUiManager = GlobalUiManager(testDispatcher)
+        // Spied so tests can verify snackbars while keeping the real behaviour
+        globalUiManager = spyk(GlobalUiManager(testDispatcher))
     }
 
     override fun onTearDown() {
@@ -240,6 +243,61 @@ class OfferbookPresenterGuardedActionsTest : PlatformPresentationKoinTestBase() 
             assertTrue(presenter.isReputationWarningForSellerAsTaker)
             coVerify(exactly = 0) { takeOfferCoordinator.selectOfferToTake(any(), any()) }
             verify(exactly = 0) { navigationManager.navigate(any(), any(), any()) }
+        }
+
+    @Test
+    fun `takeOffer while the score is not loaded shows the retry message and does not take`() =
+        runTest {
+            val otherOffer = makeOffer(id = "other-offer", isMy = false)
+            val takeOfferCoordinator = mockk<TakeOfferCoordinator>(relaxed = true)
+            coEvery { takeOfferCoordinator.checkTakeOfferEligibility(any(), any()) } returns
+                TakeOfferEligibility.ReputationUnknown("retry")
+
+            val presenter = buildPresenter(offers = listOf(otherOffer), takeOfferCoordinator = takeOfferCoordinator)
+            setSelectedOffer(presenter, otherOffer)
+            invokeTakeOffer(presenter)
+            advanceUntilIdle()
+
+            verify(exactly = 1) { globalUiManager.showSnackbar("retry", SnackbarType.ERROR, any(), any()) }
+            assertFalse(presenter.showNotEnoughReputationDialog.value)
+            assertTrue(presenter.isTakeOfferEnabled.value)
+            coVerify(exactly = 0) { takeOfferCoordinator.selectOfferToTake(any(), any()) }
+            verify(exactly = 0) { navigationManager.navigate(any(), any(), any()) }
+        }
+
+    @Test
+    fun `tapping a marked offer still short of reputation shows the dialog`() =
+        runTest {
+            val otherOffer = makeOffer(id = "other-offer", isMy = false).also { it.isInvalidDueToReputation = true }
+            val takeOfferCoordinator = mockk<TakeOfferCoordinator>(relaxed = true)
+            coEvery { takeOfferCoordinator.checkTakeOfferEligibility(any(), any()) } returns
+                TakeOfferEligibility.NotEnoughReputation("headline", "message", isSellerAsTakerWarning = true)
+
+            val presenter = buildPresenter(offers = listOf(otherOffer), takeOfferCoordinator = takeOfferCoordinator)
+            presenter.onOfferSelected(otherOffer)
+            advanceUntilIdle()
+
+            assertTrue(presenter.showNotEnoughReputationDialog.value)
+            assertEquals("headline", presenter.notEnoughReputationHeadline)
+            coVerify(exactly = 0) { takeOfferCoordinator.selectOfferToTake(any(), any()) }
+        }
+
+    /** The list was marked with an older score: the tap decides on the current one. */
+    @Test
+    fun `tapping a marked offer the user can now cover starts the wizard`() =
+        runTest {
+            val otherOffer = makeOffer(id = "other-offer", isMy = false).also { it.isInvalidDueToReputation = true }
+            val takeOfferCoordinator = mockk<TakeOfferCoordinator>(relaxed = true)
+            coEvery { takeOfferCoordinator.checkTakeOfferEligibility(any(), any()) } returns TakeOfferEligibility.Eligible
+            every { takeOfferCoordinator.firstScreen() } returns NavRoute.TakeOfferReviewTrade
+
+            val presenter = buildPresenter(offers = listOf(otherOffer), takeOfferCoordinator = takeOfferCoordinator)
+            presenter.onOfferSelected(otherOffer)
+            advanceUntilIdle()
+
+            assertFalse(presenter.showNotEnoughReputationDialog.value)
+            coVerify(exactly = 1) { takeOfferCoordinator.selectOfferToTake(otherOffer, "me") }
+            verify { navigationManager.navigate(NavRoute.TakeOfferReviewTrade, any(), any()) }
         }
 
     @Test

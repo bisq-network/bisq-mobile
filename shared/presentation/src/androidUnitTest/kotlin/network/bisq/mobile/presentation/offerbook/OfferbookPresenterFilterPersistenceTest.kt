@@ -33,7 +33,6 @@ import network.bisq.mobile.data.replicated.user.reputation.ReputationScoreVO
 import network.bisq.mobile.data.service.alert.TradeRestrictingAlertServiceFacade
 import network.bisq.mobile.data.service.market_price.MarketPriceServiceFacade
 import network.bisq.mobile.data.service.offers.OffersServiceFacade
-import network.bisq.mobile.data.service.reputation.ReputationServiceFacade
 import network.bisq.mobile.data.service.user_profile.UserProfileServiceFacade
 import network.bisq.mobile.domain.repository.OfferbookFilterConfigRepository
 import network.bisq.mobile.presentation.common.test_utils.FakeAppUpdateLinker
@@ -41,6 +40,7 @@ import network.bisq.mobile.presentation.common.test_utils.FakeConfigServiceFacad
 import network.bisq.mobile.presentation.common.test_utils.MainPresenterTestFactory
 import network.bisq.mobile.presentation.common.test_utils.TestApplicationLifecycleService
 import network.bisq.mobile.presentation.common.test_utils.testOffersBelowReputationService
+import network.bisq.mobile.presentation.common.test_utils.testReputationServiceFacade
 import network.bisq.mobile.presentation.common.ui.base.GlobalUiManager
 import network.bisq.mobile.presentation.offer.create_offer.CreateOfferCoordinator
 import network.bisq.mobile.presentation.offer.take_offer.TakeOfferCoordinator
@@ -127,7 +127,7 @@ class OfferbookPresenterFilterPersistenceTest : PlatformPresentationKoinTestBase
                 createOfferCoordinator = mockk<CreateOfferCoordinator>(relaxed = true),
                 marketPriceServiceFacade = testMarketPriceServiceFacade(),
                 userProfileServiceFacade = userProfileServiceFacade,
-                reputationServiceFacade = mockk<ReputationServiceFacade>(relaxed = true),
+                reputationServiceFacade = testReputationServiceFacade(),
                 tradeRestrictingAlertServiceFacade = mockk<TradeRestrictingAlertServiceFacade>(relaxed = true),
                 offerbookFilterConfigRepository = repository,
                 configServiceFacade = FakeConfigServiceFacade(),

@@ -462,32 +462,86 @@ class TakeOfferCoordinatorTest : PlatformPresentationKoinTestBase() {
             coVerify(exactly = 1) { reputationServiceFacade.getReputation("me") }
         }
 
-    /**
-     * A failed reputation lookup counts as score 0 — the strict policy the offerbook shipped with
-     * (the "not cached yet" allowance is deliberately commented out there). Documented here so a
-     * future policy change flips a test, not silently both entry points.
-     */
-    @Test
-    fun checkTakeOfferEligibility_reputationLookupFailure_treatsScoreAsZero() =
-        runTest {
-            I18nSupport.initialize("en")
-            val reputationServiceFacade = mockk<ReputationServiceFacade>(relaxed = true)
-            coEvery { reputationServiceFacade.getReputation(any()) } returns
-                Result.failure(RuntimeException("Reputation of user id not cached yet"))
-            val coordinator = makeCoordinator(reputationServiceFacade)
-            val dto =
+    /** A failed lookup and a snapshot that has not arrived yet: the score is not known. */
+    private fun unknownReputation(): ReputationServiceFacade =
+        mockk<ReputationServiceFacade>(relaxed = true).also {
+            coEvery { it.getReputation(any()) } returns Result.failure(RuntimeException("Reputation of user id not cached yet"))
+            every { it.scoreByUserProfileId } returns MutableStateFlow(emptyMap())
+        }
+
+    private suspend fun checkEligibility(
+        reputationServiceFacade: ReputationServiceFacade,
+        direction: DirectionEnum,
+    ): TakeOfferEligibility =
+        makeCoordinator(reputationServiceFacade).checkTakeOfferEligibility(
+            OfferItemPresentationModel(
                 OfferTestFactory.makeOfferDto(
                     amountSpec = QuoteSideFixedAmountSpecVO(amount = 500_000L),
-                    direction = DirectionEnum.SELL,
-                )
+                    direction = direction,
+                ),
+            ),
+            createMockUserProfile("me"),
+        )
 
-            val result =
-                coordinator.checkTakeOfferEligibility(
-                    OfferItemPresentationModel(dto),
-                    createMockUserProfile("me"),
-                )
+    /** Not loaded is not "not enough reputation": the take is refused with a retry message instead. */
+    @Test
+    fun checkTakeOfferEligibility_buyOffer_myScoreUnknown_refusesWithRetryMessage() =
+        runTest {
+            I18nSupport.initialize("en")
+
+            val result = checkEligibility(unknownReputation(), DirectionEnum.BUY)
+
+            assertIs<TakeOfferEligibility.ReputationUnknown>(result)
+            assertEquals("mobile.reputation.notLoaded.mine".i18n(), result.message)
+        }
+
+    @Test
+    fun checkTakeOfferEligibility_sellOffer_makerScoreUnknown_refusesWithRetryMessage() =
+        runTest {
+            I18nSupport.initialize("en")
+
+            val result = checkEligibility(unknownReputation(), DirectionEnum.SELL)
+
+            assertIs<TakeOfferEligibility.ReputationUnknown>(result)
+            assertEquals("mobile.reputation.notLoaded.seller".i18n(), result.message)
+        }
+
+    /** A snapshot without my profile proves I have no score: a user without reputation still gets the warning. */
+    @Test
+    fun checkTakeOfferEligibility_buyOffer_snapshotWithoutMyProfile_sellerAsTakerWarning() =
+        runTest {
+            I18nSupport.initialize("en")
+            val reputationServiceFacade =
+                unknownReputation().also {
+                    every { it.scoreByUserProfileId } returns MutableStateFlow(mapOf("someone-else" to 500L))
+                }
+
+            val result = checkEligibility(reputationServiceFacade, DirectionEnum.BUY)
 
             assertIs<TakeOfferEligibility.NotEnoughReputation>(result)
+            assertTrue(result.isSellerAsTakerWarning)
+        }
+
+    /** A score that arrives while the tap waits decides the take, as it would have a moment later. */
+    @Test
+    fun checkTakeOfferEligibility_buyOffer_myScoreArrivesDuringWait_usesIt() =
+        runTest {
+            I18nSupport.initialize("en")
+            val scores = MutableStateFlow<Map<String, Long>>(emptyMap())
+            val reputationServiceFacade =
+                unknownReputation().also {
+                    every { it.scoreByUserProfileId } returns scores
+                }
+            launch {
+                delay(1_000)
+                coEvery { reputationServiceFacade.getReputation("me") } returns
+                    Result.success(ReputationScoreVO(totalScore = 1_000_000L, fiveSystemScore = 5.0, ranking = 1))
+                scores.value = mapOf("me" to 1_000_000L)
+            }
+
+            val result = checkEligibility(reputationServiceFacade, DirectionEnum.BUY)
+
+            assertEquals(TakeOfferEligibility.Eligible, result)
         }
 
     // ============== Buyer's amount limited by the seller's reputation ==============

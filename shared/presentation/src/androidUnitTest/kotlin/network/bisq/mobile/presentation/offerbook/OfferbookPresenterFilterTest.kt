@@ -44,6 +44,7 @@ import network.bisq.mobile.presentation.common.test_utils.FakeConfigServiceFacad
 import network.bisq.mobile.presentation.common.test_utils.MainPresenterTestFactory
 import network.bisq.mobile.presentation.common.test_utils.TestApplicationLifecycleService
 import network.bisq.mobile.presentation.common.test_utils.testOffersBelowReputationService
+import network.bisq.mobile.presentation.common.test_utils.testReputationServiceFacade
 import network.bisq.mobile.presentation.offer.create_offer.CreateOfferCoordinator
 import network.bisq.mobile.presentation.offer.take_offer.TakeOfferCoordinator
 import network.bisq.mobile.test.presentation.coroutines.PlatformPresentationKoinTestBase
@@ -122,7 +123,7 @@ class OfferbookPresenterFilterTest : PlatformPresentationKoinTestBase() {
 
     private fun buildPresenterWithOffers(
         allOffers: List<OfferItemPresentationModel>,
-        reputationService: ReputationServiceFacade = mockk(relaxed = true),
+        reputationService: ReputationServiceFacade = testReputationServiceFacade(),
     ): OfferbookPresenter {
         // --- Mocks and fakes for MainPresenter ---
         val mainPresenter =
@@ -511,7 +512,7 @@ class OfferbookPresenterFilterTest : PlatformPresentationKoinTestBase() {
                     mockk(relaxed = true),
                     marketPriceServiceFacade,
                     offerUserProfileService,
-                    mockk(relaxed = true),
+                    testReputationServiceFacade(),
                     mockk(relaxed = true),
                     repository,
                     configServiceFacade = FakeConfigServiceFacade(),
@@ -597,7 +598,7 @@ class OfferbookPresenterFilterTest : PlatformPresentationKoinTestBase() {
 
                     override fun selectMarket(marketListItem: MarketListItem): Result<Unit> = Result.success(Unit)
                 }
-            val reputationService = mockk<ReputationServiceFacade>(relaxed = true)
+            val reputationService = testReputationServiceFacade()
             val takeOfferCoordinator = mockk<TakeOfferCoordinator>(relaxed = true)
             val createOfferCoordinator = mockk<CreateOfferCoordinator>(relaxed = true)
             val tradeRestrictingAlertServiceFacade = mockk<TradeRestrictingAlertServiceFacade>(relaxed = true)
@@ -766,7 +767,7 @@ class OfferbookPresenterFilterTest : PlatformPresentationKoinTestBase() {
     @Test
     fun test_pipeline_never_fetches_reputation_for_sell_direction_offers() =
         runTest {
-            val reputationService = mockk<ReputationServiceFacade>(relaxed = true)
+            val reputationService = testReputationServiceFacade()
             val allOffers =
                 listOf(
                     makeOffer("s1", isMy = false, quoteMethods = listOf("SEPA"), baseMethods = listOf("MAIN_CHAIN")),
@@ -791,7 +792,7 @@ class OfferbookPresenterFilterTest : PlatformPresentationKoinTestBase() {
     @Test
     fun test_my_reputation_warmed_up_at_attach() =
         runTest {
-            val reputationService = mockk<ReputationServiceFacade>(relaxed = true)
+            val reputationService = testReputationServiceFacade()
             val presenter = buildPresenterWithOffers(emptyList(), reputationService)
             advanceUntilIdle()
 

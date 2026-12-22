@@ -595,34 +595,23 @@ class PeerProfilePresenter(
      * Marks the BUY-direction rows this user could not cover as seller, mirroring the offerbook's
      * `processOffer`: the row renders muted with the reason instead of failing at tap time. My
      * score is fetched once for the whole list — on the client it can be a websocket round trip.
+     * While it is not known yet no row is marked; the tap re-checks it.
      */
     private suspend fun markReputationGatedOffers(offers: List<OfferItemPresentationModel>) {
         val myProfile = userProfileServiceFacade.selectedUserProfile.value ?: return
         val buyOffers = offers.filter { it.bisqEasyOffer.direction == DirectionEnum.BUY }
         if (buyOffers.isEmpty()) return
-        val myReputation =
-            runCatching { reputationServiceFacade.getReputation(myProfile.id) }
-                .getOrElse { Result.failure(it) }
-        if (myReputation.exceptionOrNull() is CancellationException) {
-            currentCoroutineContext().ensureActive()
-        }
+        val myReputation = reputationServiceFacade.resolveReputation(myProfile.id)
         val limits = configServiceFacade.tradeAmountLimits.value
         buyOffers.forEach { item ->
             item.isInvalidDueToReputation =
                 try {
                     BisqEasyTradeAmountLimits.isBuyOfferInvalid(
                         item = item,
-                        useCache = true,
                         marketPriceServiceFacade = marketPriceServiceFacade,
-                        reputationServiceFacade = reputationServiceFacade,
-                        userProfileId = myProfile.id,
+                        myReputation = myReputation,
                         limits = limits,
-                        preFetchedReputation = myReputation,
                     )
-                } catch (e: CancellationException) {
-                    // A cancelled presenter must stop the remaining per-offer checks, not mark
-                    // the rest of the list takeable.
-                    throw e
                 } catch (e: Exception) {
                     // Per-offer degradation: an unanswerable check leaves the row takeable — the
                     // shared eligibility gate re-checks at tap time anyway.
@@ -655,7 +644,8 @@ class PeerProfilePresenter(
     /**
      * Every row funnels through the shared eligibility gate: eligible goes straight into the
      * take-offer wizard (same first-screen routing as the offerbook), ineligible opens the
-     * reputation-requirement dialog with the gate's own copy. The guard is re-armed on reveal
+     * reputation-requirement dialog with the gate's own copy, and a score not loaded yet shows a
+     * retry message. The guard is re-armed on reveal
      * (see [onViewRevealed]) after navigating away eligible.
      */
     private fun onPeerOfferClick(offerId: String) {
@@ -684,6 +674,10 @@ class PeerProfilePresenter(
                                     ),
                             )
                         }
+                        _isTakeOfferEnabled.value = true
+                    }
+                    is TakeOfferEligibility.ReputationUnknown -> {
+                        showSnackbar(eligibility.message, type = SnackbarType.ERROR)
                         _isTakeOfferEnabled.value = true
                     }
                 }

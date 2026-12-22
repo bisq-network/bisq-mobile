@@ -29,6 +29,7 @@ import network.bisq.mobile.presentation.common.test_utils.FakeConfigServiceFacad
 import network.bisq.mobile.presentation.common.test_utils.MainPresenterTestFactory
 import network.bisq.mobile.presentation.common.test_utils.TestApplicationLifecycleService
 import network.bisq.mobile.presentation.common.test_utils.testOffersBelowReputationService
+import network.bisq.mobile.presentation.common.test_utils.testReputationServiceFacade
 import network.bisq.mobile.presentation.offer.create_offer.CreateOfferCoordinator
 import network.bisq.mobile.presentation.offer.take_offer.TakeOfferCoordinator
 import network.bisq.mobile.test.presentation.coroutines.PlatformPresentationKoinTestBase
@@ -103,7 +104,7 @@ class OfferbookPresenterContactTagsTest : PlatformPresentationKoinTestBase() {
             mockk<CreateOfferCoordinator>(relaxed = true),
             marketPriceServiceFacade,
             userProfileService,
-            mockk(relaxed = true),
+            testReputationServiceFacade(),
             mockk(relaxed = true),
             FakeOfferbookFilterConfigRepository(),
             configServiceFacade = FakeConfigServiceFacade(),

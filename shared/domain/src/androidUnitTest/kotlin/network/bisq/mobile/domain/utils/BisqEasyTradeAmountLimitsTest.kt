@@ -1,14 +1,7 @@
 package network.bisq.mobile.domain.utils
 
-import io.mockk.coEvery
-import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.runTest
 import network.bisq.mobile.data.model.market.MarketPriceItem
 import network.bisq.mobile.data.replicated.common.currency.MarketVO
 import network.bisq.mobile.data.replicated.common.monetary.FiatVOFactory
@@ -28,7 +21,6 @@ import network.bisq.mobile.data.replicated.security.keys.PublicKeyVO
 import network.bisq.mobile.data.replicated.user.profile.createMockUserProfile
 import network.bisq.mobile.data.replicated.user.reputation.ReputationScoreVO
 import network.bisq.mobile.data.service.market_price.MarketPriceServiceFacade
-import network.bisq.mobile.data.service.reputation.ReputationServiceFacade
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -36,9 +28,8 @@ import kotlin.test.assertTrue
 
 /**
  * Covers the required-reputation-score entry points that resolve their config from the injected
- * [TradeAmountLimitsVO], plus the [BisqEasyTradeAmountLimits.isBuyOfferInvalid] reputation-fetch
- * path — including that a cancellation surfaced by the reputation lookup is treated as a plain
- * failure while the caller is still active (rather than crashing or being swallowed silently).
+ * [TradeAmountLimitsVO], plus [BisqEasyTradeAmountLimits.isBuyOfferInvalid] for a known, an
+ * unknown and a changing score.
  */
 class BisqEasyTradeAmountLimitsTest {
     private val market = MarketVO("BTC", "USD", "Bitcoin", "US Dollar")
@@ -50,7 +41,7 @@ class BisqEasyTradeAmountLimitsTest {
         }
 
     // A priced market service so isBuyOfferInvalid gets past the "required score unavailable"
-    // guard and actually exercises the reputation lookup below it.
+    // guard and actually compares the score.
     private fun marketServiceWithPrices(): MarketPriceServiceFacade =
         mockk(relaxed = true) {
             every { findMarketPriceItem(any()) } answers {
@@ -128,133 +119,51 @@ class BisqEasyTradeAmountLimitsTest {
         assertNull(result)
     }
 
-    @Test
-    fun `isBuyOfferInvalid returns false when seller reputation clears the required score`() =
-        runTest {
-            val reputationServiceFacade =
-                mockk<ReputationServiceFacade> {
-                    coEvery { getReputation(any()) } returns Result.success(ReputationScoreVO(Long.MAX_VALUE, 0.0, 0))
-                }
-
-            val isInvalid =
-                BisqEasyTradeAmountLimits.isBuyOfferInvalid(
-                    item = buildBuyOfferModel("valid-high-score"),
-                    useCache = false,
-                    marketPriceServiceFacade = marketServiceWithPrices(),
-                    reputationServiceFacade = reputationServiceFacade,
-                    userProfileId = "seller",
-                    limits = TradeAmountLimitsVO.DEFAULT,
-                )
-
-            assertFalse(isInvalid)
-        }
-
-    /**
-     * List callers fetch the (shared) score once and pass it in — the facade must not be hit again
-     * per offer: on the client a getReputation call can be a full websocket round trip.
-     */
-    @Test
-    fun `isBuyOfferInvalid uses the pre-fetched reputation and skips the facade lookup`() =
-        runTest {
-            val reputationServiceFacade = mockk<ReputationServiceFacade>()
-
-            val isInvalid =
-                BisqEasyTradeAmountLimits.isBuyOfferInvalid(
-                    item = buildBuyOfferModel("valid-prefetched"),
-                    useCache = false,
-                    marketPriceServiceFacade = marketServiceWithPrices(),
-                    reputationServiceFacade = reputationServiceFacade,
-                    userProfileId = "seller",
-                    limits = TradeAmountLimitsVO.DEFAULT,
-                    preFetchedReputation = Result.success(ReputationScoreVO(Long.MAX_VALUE, 0.0, 0)),
-                )
-
-            assertFalse(isInvalid)
-            coVerify(exactly = 0) { reputationServiceFacade.getReputation(any()) }
-        }
+    private fun isBuyOfferInvalid(
+        id: String,
+        myReputation: ReputationScoreVO?,
+    ): Boolean =
+        BisqEasyTradeAmountLimits.isBuyOfferInvalid(
+            item = buildBuyOfferModel(id),
+            marketPriceServiceFacade = marketServiceWithPrices(),
+            myReputation = myReputation,
+            limits = TradeAmountLimitsVO.DEFAULT,
+        )
 
     @Test
-    fun `isBuyOfferInvalid returns true and defaults score to zero when reputation lookup fails`() =
-        runTest {
-            val reputationServiceFacade =
-                mockk<ReputationServiceFacade> {
-                    coEvery { getReputation(any()) } returns Result.failure(RuntimeException("no reputation"))
-                }
-
-            val isInvalid =
-                BisqEasyTradeAmountLimits.isBuyOfferInvalid(
-                    item = buildBuyOfferModel("invalid-lookup-fail"),
-                    useCache = false,
-                    marketPriceServiceFacade = marketServiceWithPrices(),
-                    reputationServiceFacade = reputationServiceFacade,
-                    userProfileId = "seller",
-                    limits = TradeAmountLimitsVO.DEFAULT,
-                )
-
-            assertTrue(isInvalid)
-        }
+    fun `isBuyOfferInvalid returns false when my score clears the required score`() {
+        assertFalse(isBuyOfferInvalid("valid-high-score", ReputationScoreVO(Long.MAX_VALUE, 0.0, 0)))
+    }
 
     @Test
-    fun `isBuyOfferInvalid treats a cancellation from the reputation lookup as a failure while caller is active`() =
-        runTest {
-            // A CancellationException that does NOT stem from our own cancellation (e.g. a request
-            // timeout) must fall through to the plain failure handling, not propagate or crash.
-            val reputationServiceFacade =
-                mockk<ReputationServiceFacade> {
-                    coEvery { getReputation(any()) } throws CancellationException("request timed out")
-                }
+    fun `isBuyOfferInvalid returns true when my score is known to be zero`() {
+        assertTrue(isBuyOfferInvalid("invalid-zero", ReputationScoreVO(0, 0.0, 0)))
+    }
 
-            val isInvalid =
-                BisqEasyTradeAmountLimits.isBuyOfferInvalid(
-                    item = buildBuyOfferModel("cancel-active"),
-                    useCache = false,
-                    marketPriceServiceFacade = marketServiceWithPrices(),
-                    reputationServiceFacade = reputationServiceFacade,
-                    userProfileId = "seller",
-                    limits = TradeAmountLimitsVO.DEFAULT,
-                )
+    /** Not loaded yet is not the same as no reputation: taking the offer checks the score again. */
+    @Test
+    fun `isBuyOfferInvalid returns false while my score is unknown`() {
+        assertFalse(isBuyOfferInvalid("unknown-score", myReputation = null))
+    }
 
-            // The active test coroutine means ensureActive() is a no-op: score defaults to 0 -> invalid.
-            assertTrue(isInvalid)
-        }
+    /** Each check reads the score it is given, so an offer blocked once is not blocked for good. */
+    @Test
+    fun `isBuyOfferInvalid follows my score when it grows`() {
+        assertTrue(isBuyOfferInvalid("score-grows", ReputationScoreVO(0, 0.0, 0)))
+
+        assertFalse(isBuyOfferInvalid("score-grows", ReputationScoreVO(Long.MAX_VALUE, 0.0, 0)))
+    }
 
     @Test
-    fun `isBuyOfferInvalid propagates cancellation when the caller is genuinely cancelled`() =
-        runTest {
-            // Reputation lookup parks until the caller is cancelled, so the CancellationException
-            // observed here is a genuine cancellation of our own job (not a timeout) and must propagate.
-            val gate = CompletableDeferred<Unit>()
-            val reputationServiceFacade =
-                mockk<ReputationServiceFacade> {
-                    coEvery { getReputation(any()) } coAnswers {
-                        gate.await()
-                        Result.success(ReputationScoreVO(0, 0.0, 0))
-                    }
-                }
-            val item = buildBuyOfferModel("cancel-genuine")
-            val marketPriceServiceFacade = marketServiceWithPrices()
+    fun `isBuyOfferInvalid returns false when the required score is unavailable`() {
+        val isInvalid =
+            BisqEasyTradeAmountLimits.isBuyOfferInvalid(
+                item = buildBuyOfferModel("no-prices"),
+                marketPriceServiceFacade = marketServiceWithoutPrices(),
+                myReputation = ReputationScoreVO(0, 0.0, 0),
+                limits = TradeAmountLimitsVO.DEFAULT,
+            )
 
-            var propagated = false
-            val child =
-                launch(start = CoroutineStart.UNDISPATCHED) {
-                    try {
-                        BisqEasyTradeAmountLimits.isBuyOfferInvalid(
-                            item = item,
-                            useCache = false,
-                            marketPriceServiceFacade = marketPriceServiceFacade,
-                            reputationServiceFacade = reputationServiceFacade,
-                            userProfileId = "seller",
-                            limits = TradeAmountLimitsVO.DEFAULT,
-                        )
-                    } catch (e: CancellationException) {
-                        propagated = true
-                        throw e
-                    }
-                }
-
-            child.cancel()
-            child.join()
-
-            assertTrue(propagated)
-        }
+        assertFalse(isInvalid)
+    }
 }

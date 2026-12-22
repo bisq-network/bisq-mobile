@@ -30,6 +30,7 @@ import network.bisq.mobile.presentation.common.test_utils.MainPresenterTestFacto
 import network.bisq.mobile.presentation.common.test_utils.OfferTestFactory
 import network.bisq.mobile.presentation.common.test_utils.TestApplicationLifecycleService
 import network.bisq.mobile.presentation.common.test_utils.testOffersBelowReputationService
+import network.bisq.mobile.presentation.common.test_utils.testReputationServiceFacade
 import network.bisq.mobile.test.mocks.SettingsRepositoryMock
 import network.bisq.mobile.test.presentation.coroutines.PlatformPresentationKoinTestBase
 import org.koin.core.module.Module
@@ -134,7 +135,7 @@ class OfferbookPresenterOffersBelowReputationTest : PlatformPresentationKoinTest
                 mockk(relaxed = true),
                 FakeMarketPriceServiceFacade(SettingsRepositoryMock(), OfferTestFactory.usdPrices()),
                 userProfileService,
-                mockk(relaxed = true),
+                testReputationServiceFacade(),
                 mockk<TradeRestrictingAlertServiceFacade>(relaxed = true) {
                     every { alert } returns MutableStateFlow(null)
                 },

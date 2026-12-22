@@ -78,7 +78,7 @@ class CreateOfferDirectionPresenter(
             when {
                 score == null ->
                     showSnackbar(
-                        "mobile.bisqEasy.tradeWizard.direction.sell.reputationNotLoaded".i18n(),
+                        "mobile.reputation.notLoaded.mine".i18n(),
                         type = SnackbarType.ERROR,
                     )
 

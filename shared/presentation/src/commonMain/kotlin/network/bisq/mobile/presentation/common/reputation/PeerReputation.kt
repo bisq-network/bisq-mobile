@@ -1,6 +1,8 @@
 package network.bisq.mobile.presentation.common.reputation
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
@@ -54,7 +56,11 @@ internal suspend fun ReputationServiceFacade.resolveReputation(profileId: String
         try {
             getReputation(profileId)
         } catch (e: CancellationException) {
-            throw e
+            // Only the caller's own cancellation propagates: one that ended just the lookup, such
+            // as a request timeout, leaves the score unknown like any other failed lookup.
+            currentCoroutineContext().ensureActive()
+            PeerReputation.log.w(e) { "Reputation lookup for peer was cancelled" }
+            return null
         } catch (e: Exception) {
             PeerReputation.log.w(e) { "Failed to load reputation for peer" }
             return null
@@ -92,9 +98,12 @@ internal fun ReputationServiceFacade.observeReputation(profileId: String): Flow<
 /**
  * For an action that must decide on the score once, such as gating a tap: waits for the first known
  * verdict instead of treating "not loaded yet" as "no reputation". Returns null when it is still
- * unknown after [timeout], which callers must not present as a zero score.
+ * unknown after [timeout], which callers must not present as a zero score. A score that is already
+ * known is returned without waiting for the snapshot.
  */
 internal suspend fun ReputationServiceFacade.awaitReputation(
     profileId: String,
     timeout: Duration = 10.seconds,
-): ReputationScoreVO? = withTimeoutOrNull(timeout) { observeReputation(profileId).filterNotNull().first() }
+): ReputationScoreVO? =
+    resolveReputation(profileId)
+        ?: withTimeoutOrNull(timeout) { observeReputation(profileId).filterNotNull().first() }

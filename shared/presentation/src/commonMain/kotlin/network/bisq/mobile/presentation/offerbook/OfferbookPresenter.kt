@@ -4,9 +4,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -54,6 +52,7 @@ import network.bisq.mobile.domain.service.offers.OffersBelowReputationService
 import network.bisq.mobile.domain.utils.BisqEasyTradeAmountLimits
 import network.bisq.mobile.i18n.I18nSupport
 import network.bisq.mobile.i18n.i18n
+import network.bisq.mobile.presentation.common.reputation.resolveReputation
 import network.bisq.mobile.presentation.common.ui.alert.AlertNotificationUiAction
 import network.bisq.mobile.presentation.common.ui.alert.AlertNotificationUiState
 import network.bisq.mobile.presentation.common.ui.alert.toAlertNotificationUiState
@@ -379,7 +378,7 @@ open class OfferbookPresenter(
                     } else {
                         null
                     }
-                val processed = filtered.map { offer -> processOffer(offer, selectedProfile, myReputation) }
+                val processed = filtered.map { offer -> processOffer(offer, myReputation) }
                 val sorted =
                     processed.sortedWith(compareByDescending<OfferItemPresentationModel> { it.bisqEasyOffer.date }.thenBy { it.bisqEasyOffer.id })
                 sorted to oppositeDirectionCount
@@ -510,11 +509,11 @@ open class OfferbookPresenter(
         }
     }
 
-    // Successful scores are memoized per profile for the presenter's lifetime: the score feeds a
+    // Known scores are memoized per profile for the presenter's lifetime: the score feeds a
     // coarse eligibility flag only, and re-fetching on every filter/direction change made each tab
-    // toggle pay a network round trip on client debug builds. Failures (e.g. "not cached yet" on a
-    // cold backend) are deliberately not memoized so the next pipeline run can recover.
-    private val myReputationByProfileId = mutableMapOf<String, Result<ReputationScoreVO>>()
+    // toggle pay a network round trip on client debug builds. An unknown score (nothing loaded yet
+    // on a cold backend) is deliberately not memoized so the next pipeline run can recover.
+    private val myReputationByProfileId = mutableMapOf<String, ReputationScoreVO>()
 
     // Warm the memoized score before the user reaches a tab that needs it: the first pipeline run
     // over BUY-direction offers otherwise pays the fetch (a websocket round trip on the client)
@@ -561,32 +560,27 @@ open class OfferbookPresenter(
     // then hits the cache, paying no more latency than its own fetch would have cost.
     private val myReputationMutex = Mutex()
 
-    private suspend fun getMyReputation(profileId: String): Result<ReputationScoreVO> =
+    /**
+     * Null while the score is not known yet. A failed lookup must never kill the filtering pipeline
+     * (it runs inside the mapLatest collector, and an escaped exception stops offer display for the
+     * rest of the session); [resolveReputation] turns it into "unknown" and lets only a genuine
+     * cancellation of this pipeline run (mapLatest supersession) propagate.
+     */
+    private suspend fun getMyReputation(profileId: String): ReputationScoreVO? =
         myReputationMutex.withLock {
             myReputationByProfileId[profileId]?.let { return@withLock it }
-            // A throwing lookup must NEVER kill the filtering pipeline (it runs inside the mapLatest
-            // collector — an escaped exception stops offer display for the rest of the session). A
-            // failure degrades to "score unknown" downstream, while a genuine cancellation of this
-            // pipeline run (mapLatest supersession) must still propagate: ensureActive() gates the
-            // rethrow, mirroring BisqEasyTradeAmountLimits#isBuyOfferInvalid.
-            val result =
-                runCatching { reputationServiceFacade.getReputation(profileId) }
-                    .getOrElse { Result.failure(it) }
-            if (result.exceptionOrNull() is CancellationException) {
-                currentCoroutineContext().ensureActive()
-            }
-            if (result.isSuccess) {
-                myReputationByProfileId[profileId] = result
+            val reputation = reputationServiceFacade.resolveReputation(profileId)
+            if (reputation != null) {
+                myReputationByProfileId[profileId] = reputation
             } else {
-                log.w("Fetching my reputation failed; offers stay takeable per the not-cached policy", result.exceptionOrNull())
+                log.w { "My reputation is not known yet; buy offers are not marked until it is" }
             }
-            result
+            reputation
         }
 
-    private suspend fun processOffer(
+    private fun processOffer(
         item: OfferItemPresentationModel,
-        userProfile: UserProfileVO,
-        myReputation: Result<ReputationScoreVO>?,
+        myReputation: ReputationScoreVO?,
     ): OfferItemPresentationModel {
         val offer = item.bisqEasyOffer
 
@@ -619,12 +613,9 @@ open class OfferbookPresenter(
             if (offer.direction == DirectionEnum.BUY) {
                 BisqEasyTradeAmountLimits.isBuyOfferInvalid(
                     item = item,
-                    useCache = true,
                     marketPriceServiceFacade = marketPriceServiceFacade,
-                    reputationServiceFacade = reputationServiceFacade,
-                    userProfileId = userProfile.id,
+                    myReputation = myReputation,
                     limits = configServiceFacade.tradeAmountLimits.value,
-                    preFetchedReputation = myReputation,
                 )
             } else {
                 false
@@ -746,6 +737,10 @@ open class OfferbookPresenter(
                         is TakeOfferEligibility.NotEnoughReputation -> {
                             applyNotEnoughReputation(eligibility)
                             _showNotEnoughReputationDialog.value = true
+                            _isTakeOfferEnabled.value = true
+                        }
+                        is TakeOfferEligibility.ReputationUnknown -> {
+                            showSnackbar(eligibility.message, type = SnackbarType.ERROR)
                             _isTakeOfferEnabled.value = true
                         }
                     }
@@ -927,11 +922,16 @@ open class OfferbookPresenter(
                 val selectedProfile =
                     selectedUserProfile.value
                         ?: throw IllegalStateException("selectedUserProfile is null")
-                // Set up the dialog content
-                setupReputationDialogContent(item, selectedProfile)
-
-                // Show the dialog
-                _showNotEnoughReputationDialog.value = true
+                when (val eligibility = takeOfferCoordinator.checkTakeOfferEligibility(item, selectedProfile)) {
+                    is TakeOfferEligibility.NotEnoughReputation -> {
+                        applyNotEnoughReputation(eligibility)
+                        _showNotEnoughReputationDialog.value = true
+                    }
+                    is TakeOfferEligibility.ReputationUnknown ->
+                        showSnackbar(eligibility.message, type = SnackbarType.ERROR)
+                    // The score has grown since the list was marked
+                    is TakeOfferEligibility.Eligible -> takeOffer()
+                }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 log.e("showReputationRequirementInfo call failed", e)
@@ -955,16 +955,6 @@ open class OfferbookPresenter(
     fun onOpenReputationWiki() {
         _showNotEnoughReputationDialog.value = false
         navigateToUrl(BisqLinks.BUILD_REPUTATION_WIKI_URL)
-    }
-
-    private suspend fun setupReputationDialogContent(
-        item: OfferItemPresentationModel,
-        userProfile: UserProfileVO,
-    ) {
-        val eligibility = takeOfferCoordinator.checkTakeOfferEligibility(item, userProfile)
-        if (eligibility is TakeOfferEligibility.NotEnoughReputation) {
-            applyNotEnoughReputation(eligibility)
-        }
     }
 
     fun onTradeRestrictingAlertAction(action: AlertNotificationUiAction) {

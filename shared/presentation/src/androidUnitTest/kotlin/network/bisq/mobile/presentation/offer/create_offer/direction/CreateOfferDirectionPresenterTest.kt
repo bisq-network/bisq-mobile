@@ -253,7 +253,7 @@ class CreateOfferDirectionPresenterTest : PlatformPresentationKoinTestBase() {
             verify(exactly = 0) { navigationManager.navigate(any(), any(), any()) }
             verify(exactly = 1) {
                 globalUiManager.showSnackbar(
-                    "mobile.bisqEasy.tradeWizard.direction.sell.reputationNotLoaded".i18n(),
+                    "mobile.reputation.notLoaded.mine".i18n(),
                     SnackbarType.ERROR,
                     any(),
                     any(),

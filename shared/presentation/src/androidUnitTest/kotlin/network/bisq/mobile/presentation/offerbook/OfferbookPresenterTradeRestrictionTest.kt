@@ -18,7 +18,6 @@ import network.bisq.mobile.data.replicated.user.profile.createMockUserProfile
 import network.bisq.mobile.data.service.alert.TradeRestrictingAlertServiceFacade
 import network.bisq.mobile.data.service.market_price.MarketPriceServiceFacade
 import network.bisq.mobile.data.service.offers.OffersServiceFacade
-import network.bisq.mobile.data.service.reputation.ReputationServiceFacade
 import network.bisq.mobile.data.service.user_profile.UserProfileServiceFacade
 import network.bisq.mobile.data.utils.AppUpdateLinker
 import network.bisq.mobile.data.utils.UrlLauncher
@@ -31,6 +30,7 @@ import network.bisq.mobile.presentation.common.test_utils.MainPresenterTestFacto
 import network.bisq.mobile.presentation.common.test_utils.TEST_APP_UPDATE_URL
 import network.bisq.mobile.presentation.common.test_utils.TestApplicationLifecycleService
 import network.bisq.mobile.presentation.common.test_utils.testOffersBelowReputationService
+import network.bisq.mobile.presentation.common.test_utils.testReputationServiceFacade
 import network.bisq.mobile.presentation.common.ui.alert.AlertNotificationUiAction
 import network.bisq.mobile.presentation.common.ui.base.GlobalUiManager
 import network.bisq.mobile.presentation.offer.create_offer.CreateOfferCoordinator
@@ -123,7 +123,7 @@ class OfferbookPresenterTradeRestrictionTest : PlatformPresentationKoinTestBase(
                 override fun selectMarket(marketListItem: MarketListItem): Result<Unit> = Result.success(Unit)
             }
 
-        val reputationService = mockk<ReputationServiceFacade>(relaxed = true)
+        val reputationService = testReputationServiceFacade()
         val takeOfferCoordinator = mockk<TakeOfferCoordinator>(relaxed = true)
         val createOfferCoordinator = mockk<CreateOfferCoordinator>(relaxed = true)
 

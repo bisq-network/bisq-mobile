@@ -32,6 +32,7 @@ import network.bisq.mobile.data.service.user_profile.UserProfileServiceFacade
 import network.bisq.mobile.domain.core.pagination.PaginatedResponse
 import network.bisq.mobile.i18n.I18nSupport
 import network.bisq.mobile.presentation.common.test_utils.FakeConfigServiceFacade
+import network.bisq.mobile.presentation.common.ui.components.organisms.SnackbarType
 import network.bisq.mobile.presentation.common.ui.navigation.NavRoute
 import network.bisq.mobile.presentation.main.MainPresenter
 import network.bisq.mobile.presentation.offer.take_offer.TakeOfferCoordinator
@@ -335,6 +336,25 @@ class PeerProfileTradeAgainPresenterTest : PresentationKoinTestBase() {
 
             presenter.onAction(PeerProfileUiAction.OnDismissNotEnoughReputationDialog)
             assertNull(presenter.uiState.value.notEnoughReputation)
+        }
+
+    @Test
+    fun `tapping an offer while the score is not loaded shows the retry message and does not take`() =
+        runTest {
+            every { tradesServiceFacade.openTradeItems } returns MutableStateFlow(listOf(openTradeWith(peer)))
+            stubOffers(peerOffer("o1"))
+            coEvery { takeOfferCoordinator.checkTakeOfferEligibility(any(), any()) } returns
+                TakeOfferEligibility.ReputationUnknown("retry")
+
+            val presenter = startPresenter()
+            presenter.onAction(PeerProfileUiAction.OnPeerOfferClick("o1"))
+            advanceUntilIdle()
+
+            verify(exactly = 1) { globalUiManager.showSnackbar("retry", SnackbarType.ERROR, any(), any()) }
+            assertNull(presenter.uiState.value.notEnoughReputation)
+            assertTrue(presenter.isTakeOfferEnabled.value)
+            coVerify(exactly = 0) { takeOfferCoordinator.selectOfferToTake(any(), any()) }
+            verify(exactly = 0) { navigationManager.navigate(any(), any(), any()) }
         }
 
     @Test

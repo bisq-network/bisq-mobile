@@ -3,13 +3,18 @@ package network.bisq.mobile.presentation.common.reputation
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import network.bisq.mobile.data.replicated.user.reputation.ReputationScoreVO
 import network.bisq.mobile.data.service.reputation.ReputationServiceFacade
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class PeerReputationTest {
     private val scores = MutableStateFlow<Map<String, Long>>(emptyMap())
@@ -42,6 +47,57 @@ class PeerReputationTest {
             } andThen Result.success(SCORE)
 
             assertEquals(SCORE, facade.awaitReputation(PROFILE_ID))
+        }
+
+    @Test
+    fun `a cancellation that ends only the lookup leaves the score unknown`() =
+        runTest {
+            // For example a request timeout: the caller is still active
+            coEvery { facade.getReputation(PROFILE_ID) } throws CancellationException("request timed out")
+
+            assertNull(facade.resolveReputation(PROFILE_ID))
+        }
+
+    @Test
+    fun `the caller's own cancellation propagates`() =
+        runTest {
+            val gate = CompletableDeferred<Unit>()
+            coEvery { facade.getReputation(PROFILE_ID) } coAnswers {
+                gate.await()
+                Result.success(SCORE)
+            }
+            var propagated = false
+            val caller =
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    try {
+                        facade.resolveReputation(PROFILE_ID)
+                    } catch (e: CancellationException) {
+                        propagated = true
+                        throw e
+                    }
+                }
+
+            caller.cancel()
+            caller.join()
+
+            assertTrue(propagated)
+        }
+
+    @Test
+    fun `a known score is returned without waiting for the snapshot`() =
+        runTest {
+            val withoutSnapshot: ReputationServiceFacade = mockk()
+            coEvery { withoutSnapshot.getReputation(PROFILE_ID) } returns Result.success(SCORE)
+
+            assertEquals(SCORE, withoutSnapshot.awaitReputation(PROFILE_ID))
+        }
+
+    @Test
+    fun `a score still unknown after the timeout is null`() =
+        runTest {
+            coEvery { facade.getReputation(PROFILE_ID) } returns Result.failure(NoSuchElementException())
+
+            assertNull(facade.awaitReputation(PROFILE_ID))
         }
 
     private companion object {
