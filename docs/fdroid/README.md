@@ -5,11 +5,12 @@ Both apps take the same path. This page describes Bisq Easy, which goes first. [
 Bisq Easy (`network.bisq.mobile.node`) ships on F-Droid through the reproducible-builds path: F-Droid builds each release from its tag, and publishes our signed APKs from the GitHub release when its own build matches them byte for byte. F-Droid users and GitHub users therefore get the same signature and can move between the two installs.
 
 - Recipe for fdroiddata: [`network.bisq.mobile.node.yml`](network.bisq.mobile.node.yml) (goes to `metadata/network.bisq.mobile.node.yml` in fdroiddata)
-- Store listing: `apps/nodeApp/fastlane/metadata/android/en-US/` (F-Droid reads it from the build's `subdir`). Its `images/` (screenshots, feature graphic) are copies of the Play listing's en-US images in `apps/<app>/src/main/play/listings/en-US/images/`, as real files because fdroidserver does not follow symlinks: when the Play images change, copy them here too, for both apps
+- Store listing: `apps/nodeApp/fastlane/metadata/android/en-US/` (F-Droid reads it from the build's `subdir`). Its `images/` (screenshots, feature graphic) are copies of the Play listing's en-US images in `apps/<app>/src/main/play/listings/en-US/graphics/`, as real files because fdroidserver does not follow symlinks: when the Play images change, copy them here too, for both apps
+- Play listing: `apps/<app>/src/main/play/listings/<locale>/`. fdroidserver also reads it, with every locale, so it must keep the Triple-T layout: images in `graphics/phone-screenshots/`, `graphics/icon/` and `graphics/feature-graphic/`. A fastlane folder name there, such as `phoneScreenshots`, makes `fdroid update` fail. Its `title.txt` becomes the app's name on F-Droid for that locale (fastlane's en-US title wins for English), so every locale holds the brand name untranslated: `Bisq Easy` or `Bisq Connect`
 - Build rules for a reproducible release: [`docs/android.md`](../android.md#building-what-the-tag-says)
 - CI check: `.github/workflows/fdroid.yml` builds every `anode_*` tag unsigned on Linux, the same way as the release. A tag push runs the workflow as it is at that tag. The tag `anode_1.0.0` predates the fix that dropped `-Pabi`, so its own run reports armeabi-v7a as different; ignore that run. To check 1.0.0, dispatch the workflow from `main` with `apps=node` and `ref=anode_1.0.0`, which builds the tag's code with the current workflow.
 
-## What is verified (1.0.0, commit `de6e8dd43`)
+## What is verified (1.0.0, commit `de6e8dd43`; repeat for the release submitted)
 
 - A clean macOS build (Corretto 21.0.13) and the Linux CI build (Zulu 21.0.13) of the commit are byte-identical for all four ABI splits.
 - `apksigcopier compare` (build-tools 34) of the signed release APKs against the unsigned CI build: match for arm64-v8a, x86 and x86_64. armeabi-v7a matches once both sides build with the same invocation (see below).
@@ -22,10 +23,12 @@ Build with a plain `assembleRelease`, which writes the universal APK and the fou
 
 ## Submission steps
 
-1. Make sure the tag `anode_1.0.0` exists on bisq-network and points at `de6e8dd43`, the commit the APKs were built from (`META-INF/version-control-info.textproto` in the APK names it). Not the merge commit of the release PR.
-2. Make sure the GitHub release `anode_1.0.0` holds the four split APKs under the exact names the recipe expects: `Bisq_Easy-1.0.0-<abi>-<versionCode>.apk`.
+The first release submitted is 1.0.1. The 1.0.0 tags cannot be built by F-Droid: their Play listing uses fastlane folder names, which make `fdroid update` fail, and they carry no complete store listing.
+
+1. Make sure the tag `anode_1.0.1` exists on bisq-network and points at the `Release Bisq Easy 1.0.1` commit, the commit the APKs were built from (`META-INF/version-control-info.textproto` in the APK names it). Not the merge commit of the release PR.
+2. Make sure the GitHub release `anode_1.0.1` holds the four split APKs under the exact names the recipe expects: `Bisq_Easy-1.0.1-<abi>-<versionCode>.apk`.
 3. Open a Request For Packaging issue on gitlab.com/fdroid/rfp (first-time apps).
-4. Fork fdroiddata, add the recipe on a branch named `network.bisq.mobile.node`. For 1.0.0 only, also copy `apps/nodeApp/fastlane/metadata/android/en-US/` (texts, changelogs and `images/`) from `main` to `metadata/network.bisq.mobile.node/en-US/` in fdroiddata: F-Droid reads the store listing from the checkout of the built tag, and `anode_1.0.0` predates the listing. Remove that copy from fdroiddata once a release tag carries the listing (1.0.1 on). Then run locally: `fdroid readmeta`, `fdroid rewritemeta network.bisq.mobile.node`, `fdroid lint network.bisq.mobile.node`, `fdroid checkupdates --allow-dirty network.bisq.mobile.node`, `fdroid build -v -l network.bisq.mobile.node`. The merge request needs a green pipeline and at least one working build.
+4. Fork fdroiddata, add the recipe on a branch named `network.bisq.mobile.node`, with `commit:` set to the full hash of the tagged commit. F-Droid reads the store listing from the checkout of that commit, so nothing else needs copying. Then run locally: `fdroid readmeta`, `fdroid rewritemeta network.bisq.mobile.node`, `fdroid lint network.bisq.mobile.node`, `fdroid checkupdates --allow-dirty network.bisq.mobile.node`, `fdroid build -v -l network.bisq.mobile.node`. The merge request needs a green pipeline and at least one working build.
 5. Open the merge request. Expect weeks of review.
 
 ## Open points to check before submitting
@@ -41,13 +44,14 @@ Build with a plain `assembleRelease`, which writes the universal APK and the fou
 - Keep the per-ABI APK names and the plain `assembleRelease` invocation.
 - Add `apps/nodeApp/fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` for each of the four split version codes (at most 500 characters), before tagging.
 - Tag the release commit itself. F-Droid's `UpdateCheckMode: Tags ^anode_` picks the tag up and reads `node.android.version` and `node.android.version.code` from `gradle.properties` at that tag.
+- Update the recipe here to the tagged release: `versionName`, the four `versionCode`s, `commit` (the full hash of the tagged commit in fdroiddata), `CurrentVersion` and `CurrentVersionCode`.
 
 ## Bisq Connect
 
-Bisq Connect (`network.bisq.mobile.client`) ships its `fdroid` flavor, which has no Firebase and therefore no relayed push (see [`docs/android.md`](../android.md#distribution-flavors-clientapp-only)). The first release prepared for it is `connect_1.0.0`. Submit it once Bisq Easy has been through review, so the reviewers' requests are applied to one app first.
+Bisq Connect (`network.bisq.mobile.client`) ships its `fdroid` flavor, which has no Firebase and therefore no relayed push (see [`docs/android.md`](../android.md#distribution-flavors-clientapp-only)). The first release submitted for it is `connect_1.0.1`. Submit it once Bisq Easy has been through review, so the reviewers' requests are applied to one app first.
 
 - Recipe for fdroiddata: [`network.bisq.mobile.client.yml`](network.bisq.mobile.client.yml)
-- Store listing: `apps/clientApp/fastlane/metadata/android/en-US/`. The `connect_1.0.0` tag carries an incomplete one: changelogs named for version code 37 instead of the released 40, and no screenshots. For 1.0.0 only, copy that directory (texts, changelogs and `images/`) from `main` to `metadata/network.bisq.mobile.client/en-US/` in fdroiddata, and remove the copy once a release tag carries the complete listing (1.0.1 on)
+- Store listing: `apps/clientApp/fastlane/metadata/android/en-US/`. As for Bisq Easy, the first release submitted is `connect_1.0.1`: `connect_1.0.0` has the fastlane folder names in its Play listing and an incomplete store listing
 - Signing certificate SHA-256: `88be0ec21c7b1627afd92dcebcd281b39900ba87695cd88870e8b3fd9bf94c22` (the Connect key, not the Bisq Easy one)
 
 Where it differs from Bisq Easy:

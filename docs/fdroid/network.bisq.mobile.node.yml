@@ -22,9 +22,9 @@ AllowedAPKSigningKeys: 20425c3acefd9aa7039f708e2cb36edf9043e7187d7066f706608a8a4
 # universal APK that is armeabi-v7a, whose bytes then no longer match the published APK.
 # The version code of a split is node.android.version.code * 1000 + the index of its ABI.
 Builds:
-  - versionName: 1.0.0
-    versionCode: 57001
-    commit: anode_1.0.0
+  - versionName: 1.0.1
+    versionCode: 58001
+    commit: anode_1.0.1
     subdir: apps/nodeApp
     sudo:
       - apt-get update
@@ -38,9 +38,9 @@ Builds:
       - allowUnsignedRelease=true
     ndk: 26.1.10909125
 
-  - versionName: 1.0.0
-    versionCode: 57002
-    commit: anode_1.0.0
+  - versionName: 1.0.1
+    versionCode: 58002
+    commit: anode_1.0.1
     subdir: apps/nodeApp
     sudo:
       - apt-get update
@@ -54,9 +54,9 @@ Builds:
       - allowUnsignedRelease=true
     ndk: 26.1.10909125
 
-  - versionName: 1.0.0
-    versionCode: 57003
-    commit: anode_1.0.0
+  - versionName: 1.0.1
+    versionCode: 58003
+    commit: anode_1.0.1
     subdir: apps/nodeApp
     sudo:
       - apt-get update
@@ -70,9 +70,9 @@ Builds:
       - allowUnsignedRelease=true
     ndk: 26.1.10909125
 
-  - versionName: 1.0.0
-    versionCode: 57004
-    commit: anode_1.0.0
+  - versionName: 1.0.1
+    versionCode: 58004
+    commit: anode_1.0.1
     subdir: apps/nodeApp
     sudo:
       - apt-get update
@@ -94,5 +94,5 @@ VercodeOperation:
   - '%c * 1000 + 3'
   - '%c * 1000 + 4'
 UpdateCheckData: gradle.properties|node\.android\.version\.code=(\d+)|gradle.properties|node\.android\.version=(.+)
-CurrentVersion: 1.0.0
-CurrentVersionCode: 57004
+CurrentVersion: 1.0.1
+CurrentVersionCode: 58004
