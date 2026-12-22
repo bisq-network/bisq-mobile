@@ -98,6 +98,9 @@ fun OfferCard(
     // possibly blank = maker is a contact; blank falls back to a generic "Contact" label.
     contactTag: String? = null,
     isBelowOwnReputation: Boolean = false,
+    // From the presenter's published state: the item's own flag is set in place and does not
+    // redraw the card when only the mark changes.
+    isInvalidDueToReputation: Boolean = item.isInvalidDueToReputation,
 ) {
     val userName by item.userName.collectAsState()
     val sellColor = BisqTheme.colors.danger.copy(alpha = 0.8f)
@@ -128,7 +131,7 @@ fun OfferCard(
     val backgroundColor =
         when {
             isMyOffer -> myOfferBackgroundColor
-            item.isInvalidDueToReputation -> invalidOfferBackgroundColor
+            isInvalidDueToReputation -> invalidOfferBackgroundColor
             else -> BisqTheme.colors.dark_grey50.copy(alpha = 0.9f)
         }
 

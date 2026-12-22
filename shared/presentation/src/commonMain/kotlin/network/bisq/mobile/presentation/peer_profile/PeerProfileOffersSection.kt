@@ -91,6 +91,7 @@ internal fun PeerProfileOffersSection(
                     group.offers.forEach { offer ->
                         PeerOfferRow(
                             item = offer,
+                            isReputationGated = offer.offerId in uiState.reputationGatedOfferIds,
                             onClick = { onAction(PeerProfileUiAction.OnPeerOfferClick(offer.offerId)) },
                         )
                         BisqGap.VHalf()
@@ -231,6 +232,7 @@ internal fun PeerOfferSyncingRow() {
 internal fun PeerOfferRow(
     item: OfferItemPresentationModel,
     onClick: () -> Unit,
+    isReputationGated: Boolean = item.isInvalidDueToReputation,
 ) {
     val takersDirection = item.bisqEasyOffer.direction.mirror
     val directionColor =
@@ -245,7 +247,7 @@ internal fun PeerOfferRow(
         } else {
             "mobile.bisqEasy.offerbook.offerCard.SellBitcoinTo".i18n(takersDirection.displayString)
         }
-    val isTakeable = !item.isInvalidDueToReputation
+    val isTakeable = !isReputationGated
     val backgroundColor =
         if (isTakeable) {
             BisqTheme.colors.dark_grey50.copy(alpha = 0.9f)
@@ -358,6 +360,7 @@ private fun previewState(hasTradedBefore: Boolean = true) =
         isLoading = false,
         hasTradedBefore = hasTradedBefore,
         isContact = !hasTradedBefore,
+        reputationGatedOfferIds = setOf("o2"),
         peerOffers =
             listOf(
                 PeerOffersMarketGroupUiState(

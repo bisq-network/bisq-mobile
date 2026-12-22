@@ -100,6 +100,7 @@ class PeerProfileOffersSectionUiTest : BisqComposeUiTestBase() {
             } else {
                 listOf(PeerOffersMarketGroupUiState(marketCodes = "BTC/EUR", offers = offers))
             },
+        reputationGatedOfferIds = offers.filter { it.isInvalidDueToReputation }.mapTo(mutableSetOf()) { it.offerId },
         isPeerOffersSyncing = isSyncing,
     )
 

@@ -89,6 +89,7 @@ internal fun PeerOffersScreenContent(
                         items(group.offers, key = { it.offerId }) { offer ->
                             PeerOfferRow(
                                 item = offer,
+                                isReputationGated = offer.offerId in uiState.reputationGatedOfferIds,
                                 onClick = { onAction(PeerProfileUiAction.OnPeerOfferClick(offer.offerId)) },
                             )
                             BisqGap.VHalf()

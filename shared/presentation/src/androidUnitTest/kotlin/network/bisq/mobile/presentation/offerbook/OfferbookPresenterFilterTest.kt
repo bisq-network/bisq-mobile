@@ -676,7 +676,34 @@ class OfferbookPresenterFilterTest : PlatformPresentationKoinTestBase() {
             presenter.onSelectDirection(DirectionEnum.SELL)
             awaitSortedCount(presenter, 1)
 
-            assertTrue(presenter.sortedFilteredOffers.value.single().isInvalidDueToReputation)
+            assertTrue(
+                presenter.sortedFilteredOffers.value
+                    .single()
+                    .isInvalidDueToReputation,
+            )
+        }
+
+    /** A score that arrives after the list is shown marks the offers it cannot cover, with nothing else changing. */
+    @Test
+    fun test_reputation_arriving_later_marks_buy_offers_without_other_input_changes() =
+        runTest {
+            val snapshot = MutableStateFlow<Map<String, Long>>(emptyMap())
+            val reputationService =
+                mockk<ReputationServiceFacade> {
+                    every { scoreByUserProfileId } returns snapshot
+                    coEvery { getReputation(any()) } returns Result.failure(NoSuchElementException("not loaded yet"))
+                }
+            val offer = makeOffer("b1", isMy = false, quoteMethods = listOf("SEPA"), baseMethods = listOf("MAIN_CHAIN"), direction = DirectionEnum.BUY)
+            val presenter = buildPresenterWithOffers(listOf(offer), reputationService, pricedMarkets = true)
+            runCurrent()
+            presenter.onSelectDirection(DirectionEnum.SELL)
+            awaitSortedCount(presenter, 1)
+            assertTrue(presenter.reputationGatedOfferIds.value.isEmpty())
+
+            // A snapshot without me: my score is now known to be zero
+            snapshot.value = mapOf("someone-else" to 50_000L)
+
+            assertEquals(setOf("b1"), presenter.reputationGatedOfferIds.filter { it.isNotEmpty() }.first())
         }
 
     /** A memoized score holds only while my snapshot entry is unchanged, so a score that grows is picked up. */

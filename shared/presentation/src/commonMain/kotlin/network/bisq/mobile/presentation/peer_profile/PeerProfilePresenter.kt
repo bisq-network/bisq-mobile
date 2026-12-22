@@ -9,6 +9,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
@@ -87,6 +89,7 @@ class PeerProfilePresenter(
 
     private var loadProfileJob: Job? = null
     private var reputationJob: Job? = null
+    private var myReputationJob: Job? = null
 
     /**
      * Binds this presenter to one peer, once. The screen's `LaunchedEffect` re-fires whenever this
@@ -110,6 +113,7 @@ class PeerProfilePresenter(
         observeIgnoredState(profileId)
         observeContactState(profileId)
         loadPeerOffers(profileId)
+        observeMyReputation()
         loadHasTradedWith(profileId)
         // Off the take-offer tap path on purpose: on Connect the history read is a node round trip.
         presenterScope.launch {
@@ -585,26 +589,48 @@ class PeerProfilePresenter(
         snapshot: AuthorOffersSnapshot,
         stillSyncing: Boolean,
     ) {
-        markReputationGatedOffers(snapshot.offers)
+        val gatedOfferIds = findReputationGatedOfferIds(snapshot.offers)
         peerOfferModels = snapshot.offers.associateBy { it.offerId }
         val groups = PeerOffersMarketGroupUiState.groupByMarket(snapshot.offers)
-        _uiState.update { it.copy(peerOffers = groups, isPeerOffersSyncing = stillSyncing) }
+        _uiState.update {
+            it.copy(peerOffers = groups, reputationGatedOfferIds = gatedOfferIds, isPeerOffersSyncing = stillSyncing)
+        }
+    }
+
+    /** Re-marks the rows when my score arrives or changes, which the offers alone would not do. */
+    private fun observeMyReputation() {
+        myReputationJob?.cancel()
+        myReputationJob =
+            presenterScope.launch {
+                combine(
+                    userProfileServiceFacade.selectedUserProfile,
+                    reputationServiceFacade.scoreByUserProfileId,
+                ) { profile, scores -> profile?.id?.let { scores[it] to scores.isNotEmpty() } }
+                    .distinctUntilChanged()
+                    .drop(1)
+                    .collect {
+                        val offers = peerOfferModels.values.toList()
+                        if (offers.isEmpty()) return@collect
+                        val gatedOfferIds = findReputationGatedOfferIds(offers)
+                        _uiState.update { it.copy(reputationGatedOfferIds = gatedOfferIds) }
+                    }
+            }
     }
 
     /**
-     * Marks the BUY-direction rows this user could not cover as seller, mirroring the offerbook's
+     * The BUY-direction rows this user could not cover as seller, mirroring the offerbook's
      * `processOffer`: the row renders muted with the reason instead of failing at tap time. My
      * score is fetched once for the whole list — on the client it can be a websocket round trip.
      * While it is not known yet no row is marked; the tap re-checks it.
      */
-    private suspend fun markReputationGatedOffers(offers: List<OfferItemPresentationModel>) {
-        val myProfile = userProfileServiceFacade.selectedUserProfile.value ?: return
+    private suspend fun findReputationGatedOfferIds(offers: List<OfferItemPresentationModel>): Set<String> {
+        val myProfile = userProfileServiceFacade.selectedUserProfile.value ?: return emptySet()
         val buyOffers = offers.filter { it.bisqEasyOffer.direction == DirectionEnum.BUY }
-        if (buyOffers.isEmpty()) return
+        if (buyOffers.isEmpty()) return emptySet()
         val myReputation = reputationServiceFacade.resolveReputation(myProfile.id)
         val limits = configServiceFacade.tradeAmountLimits.value
-        buyOffers.forEach { item ->
-            item.isInvalidDueToReputation =
+        return buyOffers
+            .filter { item ->
                 try {
                     BisqEasyTradeAmountLimits.isBuyOfferInvalid(
                         item = item,
@@ -617,7 +643,7 @@ class PeerProfilePresenter(
                     // shared eligibility gate re-checks at tap time anyway.
                     false
                 }
-        }
+            }.mapTo(mutableSetOf()) { it.offerId }
     }
 
     /**

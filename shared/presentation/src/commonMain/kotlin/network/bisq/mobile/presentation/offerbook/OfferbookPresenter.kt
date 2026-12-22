@@ -5,14 +5,17 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
@@ -99,6 +102,11 @@ open class OfferbookPresenter(
 
     private val _sortedFilteredOffers = MutableStateFlow<List<OfferItemPresentationModel>>(emptyList())
     val sortedFilteredOffers: StateFlow<List<OfferItemPresentationModel>> = _sortedFilteredOffers.asStateFlow()
+
+    // BUY offers my score cannot cover. Published apart from the list: the mark is set on the same
+    // offer objects, and a list equal to the previous one would not reach the screen again.
+    private val _reputationGatedOfferIds = MutableStateFlow<Set<String>>(emptySet())
+    val reputationGatedOfferIds: StateFlow<Set<String>> = _reputationGatedOfferIds.asStateFlow()
 
     private val _contactTags = MutableStateFlow<Map<String, String>>(emptyMap())
     val contactTags: StateFlow<Map<String, String>> = _contactTags.asStateFlow()
@@ -277,6 +285,8 @@ open class OfferbookPresenter(
                 selectedPaymentMethodIds,
                 selectedSettlementMethodIds,
                 onlyMyOffers,
+                // Only a trigger: re-marks the BUY offers when my score arrives or changes
+                mySnapshotEntryChanges(),
             ) { values: Array<Any?> ->
                 @Suppress("UNCHECKED_CAST")
                 OfferbookPresenterInputs(
@@ -387,6 +397,8 @@ open class OfferbookPresenter(
                     if (result != null) {
                         val (sorted, oppositeCount) = result
                         _sortedFilteredOffers.value = sorted
+                        _reputationGatedOfferIds.value =
+                            sorted.filter { it.isInvalidDueToReputation }.mapTo(mutableSetOf()) { it.offerId }
                         _oppositeDirectionOffersCount.value = oppositeCount
                         log.d { "OfferbookPresenter final result - ${sorted.size} offers displayed for market (other direction: $oppositeCount)" }
                     }
@@ -526,6 +538,13 @@ open class OfferbookPresenter(
         val score: Long?,
         val hasSnapshot: Boolean,
     )
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun mySnapshotEntryChanges(): Flow<ReputationSnapshotEntry?> =
+        userProfileServiceFacade.selectedUserProfile
+            .flatMapLatest { profile ->
+                reputationServiceFacade.scoreByUserProfileId.map { profile?.let { snapshotEntryOf(it.id) } }
+            }.distinctUntilChanged()
 
     private fun snapshotEntryOf(profileId: String): ReputationSnapshotEntry {
         val scores = reputationServiceFacade.scoreByUserProfileId.value

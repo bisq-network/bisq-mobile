@@ -84,6 +84,8 @@ data class PeerProfileUiState(
     val hasTradedBefore: Boolean = false,
     /** The peer's live offers, grouped per market, both levels ordered by most recent offer first. */
     val peerOffers: List<PeerOffersMarketGroupUiState> = emptyList(),
+    /** Ids of the BUY offers my score cannot cover; their rows render muted with the reason. */
+    val reputationGatedOfferIds: Set<String> = emptySet(),
     /**
      * True while the local offers view may still be incomplete — on Bisq Connect the all-markets
      * cache can lag over a cold Tor connection. The section then shows a syncing row rather than a

@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
+import network.bisq.mobile.data.model.market.MarketPriceItem
 import network.bisq.mobile.data.replicated.common.currency.MarketVO
 import network.bisq.mobile.data.replicated.common.monetary.PriceQuoteVOFactory
 import network.bisq.mobile.data.replicated.common.network.AddressByTransportTypeMapVO
@@ -25,8 +26,10 @@ import network.bisq.mobile.data.replicated.security.keys.PublicKeyVO
 import network.bisq.mobile.data.replicated.user.profile.UserProfileVO
 import network.bisq.mobile.data.replicated.user.profile.createMockUserProfile
 import network.bisq.mobile.data.replicated.user.reputation.ReputationScoreVO
+import network.bisq.mobile.data.service.market_price.MarketPriceServiceFacade
 import network.bisq.mobile.data.service.offers.AuthorOffersSnapshot
 import network.bisq.mobile.data.service.offers.OffersServiceFacade
+import network.bisq.mobile.data.service.reputation.ReputationServiceFacade
 import network.bisq.mobile.data.service.trades.TradesServiceFacade
 import network.bisq.mobile.data.service.user_profile.UserProfileServiceFacade
 import network.bisq.mobile.domain.core.pagination.PaginatedResponse
@@ -94,16 +97,20 @@ class PeerProfileTradeAgainPresenterTest : PresentationKoinTestBase() {
         takeOfferCoordinator = mockk(relaxed = true)
     }
 
-    private fun TestScope.startPresenter(isContact: Boolean = false): PeerProfilePresenter {
+    private fun TestScope.startPresenter(
+        isContact: Boolean = false,
+        reputationServiceFacade: ReputationServiceFacade =
+            mockk(relaxed = true) {
+                every { scoreByUserProfileId } returns MutableStateFlow(emptyMap())
+                coEvery { getReputation(any()) } returns
+                    Result.success(ReputationScoreVO(totalScore = 10_000L, fiveSystemScore = 4.0, ranking = 3))
+            },
+        marketPriceServiceFacade: MarketPriceServiceFacade = mockk(relaxed = true),
+    ): PeerProfilePresenter {
         val presenter =
             PeerProfilePresenter(
                 userProfileServiceFacade = userProfileServiceFacade,
-                reputationServiceFacade =
-                    mockk(relaxed = true) {
-                        every { scoreByUserProfileId } returns MutableStateFlow(emptyMap())
-                        coEvery { getReputation(any()) } returns
-                            Result.success(ReputationScoreVO(totalScore = 10_000L, fiveSystemScore = 4.0, ranking = 3))
-                    },
+                reputationServiceFacade = reputationServiceFacade,
                 privateChatServiceFacade = mockk(relaxed = true),
                 contactsServiceFacade =
                     mockk {
@@ -117,7 +124,7 @@ class PeerProfileTradeAgainPresenterTest : PresentationKoinTestBase() {
                 offersServiceFacade = offersServiceFacade,
                 tradesServiceFacade = tradesServiceFacade,
                 takeOfferCoordinator = takeOfferCoordinator,
-                marketPriceServiceFacade = mockk(relaxed = true),
+                marketPriceServiceFacade = marketPriceServiceFacade,
                 configServiceFacade = FakeConfigServiceFacade(),
                 mainPresenter = mockk<MainPresenter>(relaxed = true),
             )
@@ -355,6 +362,40 @@ class PeerProfileTradeAgainPresenterTest : PresentationKoinTestBase() {
             assertTrue(presenter.isTakeOfferEnabled.value)
             coVerify(exactly = 0) { takeOfferCoordinator.selectOfferToTake(any(), any()) }
             verify(exactly = 0) { navigationManager.navigate(any(), any(), any()) }
+        }
+
+    @Test
+    fun `a score arriving after the offers are shown marks the buy offers it cannot cover`() =
+        runTest {
+            every { tradesServiceFacade.openTradeItems } returns MutableStateFlow(listOf(openTradeWith(peer)))
+            stubOffers(peerOffer("o1", direction = DirectionEnum.BUY))
+            val snapshot = MutableStateFlow<Map<String, Long>>(emptyMap())
+            val reputationService =
+                mockk<ReputationServiceFacade> {
+                    every { scoreByUserProfileId } returns snapshot
+                    coEvery { getReputation(any()) } returns Result.failure(NoSuchElementException("not loaded yet"))
+                }
+            val pricedMarkets =
+                mockk<MarketPriceServiceFacade>(relaxed = true) {
+                    every { findMarketPriceItem(any()) } answers {
+                        val market = firstArg<MarketVO>()
+                        MarketPriceItem(market, with(PriceQuoteVOFactory) { fromPrice(100_00L, market) }, formattedPrice = "100")
+                    }
+                    every { findUSDMarketPriceItem() } returns
+                        MarketPriceItem(usdMarket, with(PriceQuoteVOFactory) { fromPrice(100_00L, usdMarket) }, formattedPrice = "100")
+                }
+
+            val presenter = startPresenter(reputationServiceFacade = reputationService, marketPriceServiceFacade = pricedMarkets)
+            assertTrue(
+                presenter.uiState.value.reputationGatedOfferIds
+                    .isEmpty(),
+            )
+
+            // A snapshot without me: my score is now known to be zero
+            snapshot.value = mapOf("someone-else" to 50_000L)
+            advanceUntilIdle()
+
+            assertEquals(setOf("o1"), presenter.uiState.value.reputationGatedOfferIds)
         }
 
     @Test
