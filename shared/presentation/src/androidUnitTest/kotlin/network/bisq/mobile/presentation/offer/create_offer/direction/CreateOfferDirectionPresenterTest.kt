@@ -5,8 +5,10 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import network.bisq.mobile.data.replicated.common.currency.MarketVOFactory
 import network.bisq.mobile.data.replicated.offer.DirectionEnum
 import network.bisq.mobile.data.replicated.user.profile.UserProfileVOExtension.id
@@ -22,6 +24,7 @@ import network.bisq.mobile.i18n.I18nSupport
 import network.bisq.mobile.i18n.i18n
 import network.bisq.mobile.presentation.common.test_utils.MainPresenterTestFactory
 import network.bisq.mobile.presentation.common.test_utils.TestApplicationLifecycleService
+import network.bisq.mobile.presentation.common.ui.components.organisms.SnackbarType
 import network.bisq.mobile.presentation.common.ui.navigation.NavRoute
 import network.bisq.mobile.presentation.main.MainPresenter
 import network.bisq.mobile.presentation.offer.create_offer.CreateOfferCoordinator
@@ -31,12 +34,20 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CreateOfferDirectionPresenterTest : PlatformPresentationKoinTestBase() {
+    private companion object {
+        val ZERO_SCORE = ReputationScoreVO(totalScore = 0L, fiveSystemScore = 0.0, ranking = 0)
+        val HIGH_SCORE = ReputationScoreVO(totalScore = 30_000L, fiveSystemScore = 5.0, ranking = 1)
+    }
+
+    private val sellerProfile = createMockUserProfile("seller-profile")
     private lateinit var mainPresenter: MainPresenter
     private lateinit var userProfileServiceFacade: UserProfileServiceFacade
     private lateinit var reputationServiceFacade: ReputationServiceFacade
+    private lateinit var reputationScores: MutableStateFlow<Map<String, Long>>
 
     override fun onKoinReady() {
         I18nSupport.initialize("en")
@@ -45,7 +56,13 @@ class CreateOfferDirectionPresenterTest : PlatformPresentationKoinTestBase() {
                 applicationLifecycleService = TestApplicationLifecycleService(),
             )
         userProfileServiceFacade = mockk(relaxed = true)
-        reputationServiceFacade = mockk(relaxed = true)
+        reputationScores = MutableStateFlow(emptyMap())
+        reputationServiceFacade =
+            mockk(relaxed = true) {
+                every { scoreByUserProfileId } returns reputationScores
+            }
+        every { userProfileServiceFacade.selectedUserProfile } returns MutableStateFlow(sellerProfile)
+        coEvery { reputationServiceFacade.getReputation(sellerProfile.id) } returns Result.success(ZERO_SCORE)
     }
 
     @Test
@@ -138,11 +155,6 @@ class CreateOfferDirectionPresenterTest : PlatformPresentationKoinTestBase() {
     @Test
     fun `when sell selected with zero reputation then shows warning and does not navigate`() =
         runTest {
-            val userProfile = createMockUserProfile("seller-profile")
-            every { userProfileServiceFacade.selectedUserProfile } returns MutableStateFlow(userProfile)
-            coEvery { reputationServiceFacade.getReputation(userProfile.id) } returns
-                Result.success(ReputationScoreVO(totalScore = 0L, fiveSystemScore = 0.0, ranking = 0))
-
             val coordinator = makeCoordinator()
             val presenter = createPresenter(coordinator = coordinator)
             presenter.onViewAttached()
@@ -160,10 +172,7 @@ class CreateOfferDirectionPresenterTest : PlatformPresentationKoinTestBase() {
     @Test
     fun `when sell selected with reputation then commits sell and navigates`() =
         runTest {
-            val userProfile = createMockUserProfile("seller-profile")
-            every { userProfileServiceFacade.selectedUserProfile } returns MutableStateFlow(userProfile)
-            coEvery { reputationServiceFacade.getReputation(userProfile.id) } returns
-                Result.success(ReputationScoreVO(totalScore = 30_000L, fiveSystemScore = 5.0, ranking = 1))
+            coEvery { reputationServiceFacade.getReputation(sellerProfile.id) } returns Result.success(HIGH_SCORE)
 
             val coordinator = makeCoordinator()
             val presenter = createPresenter(coordinator = coordinator)
@@ -177,6 +186,147 @@ class CreateOfferDirectionPresenterTest : PlatformPresentationKoinTestBase() {
             assertEquals(DirectionEnum.SELL, coordinator.createOfferModel.direction)
             verify { navigationManager.navigate(NavRoute.CreateOfferMarket, any(), any()) }
         }
+
+    @Test
+    fun `when sell selected before the score arrives then waits for it and navigates`() =
+        runTest {
+            givenSlowHighScore()
+            val coordinator = makeCoordinator()
+            val presenter = createPresenter(coordinator = coordinator)
+            presenter.onViewAttached()
+
+            presenter.onAction(CreateOfferDirectionUiAction.OnSellSelect)
+            runCurrent()
+            assertFalse(presenter.uiState.value.showSellerReputationWarning)
+            verify(exactly = 0) { navigationManager.navigate(any(), any(), any()) }
+
+            advanceUntilIdle()
+            assertFalse(presenter.uiState.value.showSellerReputationWarning)
+            assertEquals(DirectionEnum.SELL, coordinator.createOfferModel.direction)
+            verify(exactly = 1) { navigationManager.navigate(NavRoute.CreateOfferMarket, any(), any()) }
+        }
+
+    @Test
+    fun `when the first reputation snapshot lands after the sell tap then navigates`() =
+        runTest {
+            coEvery { reputationServiceFacade.getReputation(sellerProfile.id) } returns Result.failure(NoSuchElementException())
+            val presenter = createPresenter()
+            presenter.onViewAttached()
+
+            presenter.onAction(CreateOfferDirectionUiAction.OnSellSelect)
+            runCurrent()
+            assertFalse(presenter.uiState.value.showSellerReputationWarning)
+
+            coEvery { reputationServiceFacade.getReputation(sellerProfile.id) } returns Result.success(HIGH_SCORE)
+            reputationScores.value = mapOf(sellerProfile.id to HIGH_SCORE.totalScore)
+            advanceUntilIdle()
+
+            assertFalse(presenter.uiState.value.showSellerReputationWarning)
+            verify(exactly = 1) { navigationManager.navigate(NavRoute.CreateOfferMarket, any(), any()) }
+        }
+
+    @Test
+    fun `when the snapshot does not contain the seller then shows the warning`() =
+        runTest {
+            coEvery { reputationServiceFacade.getReputation(sellerProfile.id) } returns Result.failure(NoSuchElementException())
+            reputationScores.value = mapOf("someone-else" to 500L)
+            val presenter = createPresenter()
+            presenter.onViewAttached()
+
+            presenter.onAction(CreateOfferDirectionUiAction.OnSellSelect)
+            advanceUntilIdle()
+
+            assertTrue(presenter.uiState.value.showSellerReputationWarning)
+        }
+
+    @Test
+    fun `when the score stays unknown then asks to retry and a later sell tap works`() =
+        runTest {
+            coEvery { reputationServiceFacade.getReputation(sellerProfile.id) } returns Result.failure(NoSuchElementException())
+            val presenter = createPresenter()
+            presenter.onViewAttached()
+
+            presenter.onAction(CreateOfferDirectionUiAction.OnSellSelect)
+            advanceUntilIdle()
+
+            assertFalse(presenter.uiState.value.showSellerReputationWarning)
+            verify(exactly = 0) { navigationManager.navigate(any(), any(), any()) }
+            verify(exactly = 1) {
+                globalUiManager.showSnackbar(
+                    "mobile.bisqEasy.tradeWizard.direction.sell.reputationNotLoaded".i18n(),
+                    SnackbarType.ERROR,
+                    any(),
+                    any(),
+                )
+            }
+
+            coEvery { reputationServiceFacade.getReputation(sellerProfile.id) } returns Result.success(HIGH_SCORE)
+            presenter.onAction(CreateOfferDirectionUiAction.OnSellSelect)
+            advanceUntilIdle()
+
+            verify(exactly = 1) { navigationManager.navigate(NavRoute.CreateOfferMarket, any(), any()) }
+        }
+
+    @Test
+    fun `when sell is tapped twice while the score loads then navigates once`() =
+        runTest {
+            givenSlowHighScore()
+            val presenter = createPresenter()
+            presenter.onViewAttached()
+
+            presenter.onAction(CreateOfferDirectionUiAction.OnSellSelect)
+            runCurrent()
+            presenter.onAction(CreateOfferDirectionUiAction.OnSellSelect)
+            advanceUntilIdle()
+
+            verify(exactly = 1) { navigationManager.navigate(NavRoute.CreateOfferMarket, any(), any()) }
+        }
+
+    @Test
+    fun `when buy is selected while the score loads then the pending sell is dropped`() =
+        runTest {
+            givenSlowHighScore()
+            val coordinator = makeCoordinator()
+            val presenter = createPresenter(coordinator = coordinator)
+            presenter.onViewAttached()
+
+            presenter.onAction(CreateOfferDirectionUiAction.OnSellSelect)
+            runCurrent()
+            presenter.onAction(CreateOfferDirectionUiAction.OnBuySelect)
+            advanceUntilIdle()
+
+            assertEquals(DirectionEnum.BUY, coordinator.createOfferModel.direction)
+            verify(exactly = 1) { navigationManager.navigate(NavRoute.CreateOfferMarket, any(), any()) }
+        }
+
+    @Test
+    fun `when closed or left while the score loads then the pending sell does not navigate`() =
+        runTest {
+            givenSlowHighScore()
+            val leaveActions =
+                listOf<(CreateOfferDirectionPresenter) -> Unit>(
+                    { it.onAction(CreateOfferDirectionUiAction.OnClose) },
+                    { it.onViewUnattaching() },
+                )
+            leaveActions.forEach { leave ->
+                val presenter = createPresenter()
+                presenter.onViewAttached()
+                presenter.onAction(CreateOfferDirectionUiAction.OnSellSelect)
+                runCurrent()
+
+                leave(presenter)
+                advanceUntilIdle()
+            }
+
+            verify(exactly = 0) { navigationManager.navigate(any(), any(), any()) }
+        }
+
+    private fun givenSlowHighScore() {
+        coEvery { reputationServiceFacade.getReputation(sellerProfile.id) } coAnswers {
+            delay(2.seconds)
+            Result.success(HIGH_SCORE)
+        }
+    }
 
     @Test
     fun `when close clicked then commits direction and navigates to offerbook tab`() =

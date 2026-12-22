@@ -3,10 +3,15 @@ package network.bisq.mobile.presentation.common.reputation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withTimeoutOrNull
 import network.bisq.mobile.data.replicated.user.reputation.ReputationScoreVO
 import network.bisq.mobile.data.service.reputation.ReputationServiceFacade
 import network.bisq.mobile.domain.utils.Logging
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * The one reading of a peer's reputation that `PeerProfilePresenter` and `PrivateChatPresenter`
@@ -27,8 +32,10 @@ private val ZERO_REPUTATION = ReputationScoreVO(totalScore = 0L, fiveSystemScore
  * reads a local snapshot filled asynchronously by `subscribeUserReputation()`, so "absent" means
  * either the peer has no reputation or nothing has loaded yet.
  * [ReputationServiceFacade.scoreByUserProfileId] separates the two — it starts empty and is only
- * ever replaced wholesale by a payload, so a non-empty map proves a snapshot arrived and this
- * peer is genuinely unscored.
+ * ever replaced wholesale by a payload, so a non-empty map without this peer proves a snapshot
+ * arrived and the peer is genuinely unscored. If the map does hold the peer, the lookup failed for
+ * another reason (the snapshot landed right after it, or the API call failed) and the score stays
+ * unknown.
  *
  * A *thrown* lookup carries no such information: the call never reached a verdict, so the
  * snapshot says nothing about this peer and the result stays unknown. Feeding it through the
@@ -53,7 +60,8 @@ internal suspend fun ReputationServiceFacade.resolveReputation(profileId: String
             return null
         }
     result.getOrNull()?.let { return it }
-    return if (scoreByUserProfileId.value.isNotEmpty()) ZERO_REPUTATION else null
+    val scores = scoreByUserProfileId.value
+    return if (scores.isNotEmpty() && profileId !in scores) ZERO_REPUTATION else null
 }
 
 /**
@@ -80,3 +88,13 @@ internal fun ReputationServiceFacade.observeReputation(profileId: String): Flow<
         .map { scores -> scores[profileId] to scores.isNotEmpty() }
         .distinctUntilChanged()
         .map { resolveReputation(profileId) }
+
+/**
+ * For an action that must decide on the score once, such as gating a tap: waits for the first known
+ * verdict instead of treating "not loaded yet" as "no reputation". Returns null when it is still
+ * unknown after [timeout], which callers must not present as a zero score.
+ */
+internal suspend fun ReputationServiceFacade.awaitReputation(
+    profileId: String,
+    timeout: Duration = 10.seconds,
+): ReputationScoreVO? = withTimeoutOrNull(timeout) { observeReputation(profileId).filterNotNull().first() }
