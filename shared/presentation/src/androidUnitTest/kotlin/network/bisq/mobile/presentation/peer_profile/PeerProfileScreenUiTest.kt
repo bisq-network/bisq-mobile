@@ -190,7 +190,7 @@ class PeerProfileScreenUiTest : PresentationInjectComposeUiTestBase() {
             // The relaxed mock leaves scoreByUserProfileId empty, which is exactly the "nothing has
             // loaded yet" case. Rendering "0 pts" and an empty star row here would read as a real
             // rating of zero for a peer who may well be highly rated.
-            coEvery { reputationServiceFacade.getReputation(PEER_ID) } returns Result.failure(RuntimeException("no snapshot"))
+            coEvery { reputationServiceFacade.getReputation(PEER_ID) } returns Result.failure(NoSuchElementException("no snapshot"))
 
             renderScreen()
             advanceUntilIdle()
@@ -312,7 +312,7 @@ class PeerProfileScreenUiTest : PresentationInjectComposeUiTestBase() {
     @Test
     fun `when reputation is absent from a loaded snapshot then a zero score still renders`() =
         runTest {
-            coEvery { reputationServiceFacade.getReputation(PEER_ID) } returns Result.failure(RuntimeException("no score"))
+            coEvery { reputationServiceFacade.getReputation(PEER_ID) } returns Result.failure(NoSuchElementException("no score"))
             // Non-empty: the snapshot arrived and this peer is genuinely unscored, as opposed to the
             // unavailable case above where nothing has loaded.
             reputationScores.value = mapOf("someone-else" to 500L)

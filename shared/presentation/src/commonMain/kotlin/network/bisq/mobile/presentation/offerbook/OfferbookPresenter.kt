@@ -509,11 +509,28 @@ open class OfferbookPresenter(
         }
     }
 
-    // Known scores are memoized per profile for the presenter's lifetime: the score feeds a
-    // coarse eligibility flag only, and re-fetching on every filter/direction change made each tab
-    // toggle pay a network round trip on client debug builds. An unknown score (nothing loaded yet
-    // on a cold backend) is deliberately not memoized so the next pipeline run can recover.
-    private val myReputationByProfileId = mutableMapOf<String, ReputationScoreVO>()
+    // Known scores are memoized per profile: the score feeds a coarse eligibility flag only, and
+    // re-fetching on every filter/direction change made each tab toggle pay a network round trip on
+    // client debug builds. A memoized score holds only while the profile's snapshot entry it was
+    // looked up with is unchanged, so a score that grows is picked up. An unknown score (nothing
+    // loaded yet on a cold backend) is deliberately not memoized so the next pipeline run can recover.
+    private val myReputationByProfileId = mutableMapOf<String, MemoizedReputation>()
+
+    private data class MemoizedReputation(
+        val reputation: ReputationScoreVO,
+        val snapshotEntry: ReputationSnapshotEntry,
+    )
+
+    /** This profile's score in the snapshot, and whether any snapshot has arrived. */
+    private data class ReputationSnapshotEntry(
+        val score: Long?,
+        val hasSnapshot: Boolean,
+    )
+
+    private fun snapshotEntryOf(profileId: String): ReputationSnapshotEntry {
+        val scores = reputationServiceFacade.scoreByUserProfileId.value
+        return ReputationSnapshotEntry(scores[profileId], scores.isNotEmpty())
+    }
 
     // Warm the memoized score before the user reaches a tab that needs it: the first pipeline run
     // over BUY-direction offers otherwise pays the fetch (a websocket round trip on the client)
@@ -568,10 +585,14 @@ open class OfferbookPresenter(
      */
     private suspend fun getMyReputation(profileId: String): ReputationScoreVO? =
         myReputationMutex.withLock {
-            myReputationByProfileId[profileId]?.let { return@withLock it }
+            // Read before the lookup: a snapshot landing during it then invalidates the result
+            val snapshotEntry = snapshotEntryOf(profileId)
+            myReputationByProfileId[profileId]
+                ?.takeIf { it.snapshotEntry == snapshotEntry }
+                ?.let { return@withLock it.reputation }
             val reputation = reputationServiceFacade.resolveReputation(profileId)
             if (reputation != null) {
-                myReputationByProfileId[profileId] = reputation
+                myReputationByProfileId[profileId] = MemoizedReputation(reputation, snapshotEntry)
             } else {
                 log.w { "My reputation is not known yet; buy offers are not marked until it is" }
             }
@@ -635,9 +656,9 @@ open class OfferbookPresenter(
         selectedOffer = item
         if (item.isMyOffer) {
             _showDeleteConfirmation.value = true
-        } else if (item.isInvalidDueToReputation) {
-            showReputationRequirementInfo(item)
         } else {
+            // Also for an offer marked as short of reputation: the mark may be older than the
+            // score, so the guarded take re-checks it and shows the dialog when it still applies.
             takeOffer()
         }
     }
@@ -912,29 +933,6 @@ open class OfferbookPresenter(
                 _isCreateOfferEnabled.value = true
                 log.e(e) { "Failed to create offer" }
                 showSnackbar(if (isDemo()) "mobile.demo.action.disabled".i18n() else "mobile.bisqEasy.offerbook.cannotCreateOffer".i18n(), type = SnackbarType.ERROR)
-            }
-        }
-    }
-
-    fun showReputationRequirementInfo(item: OfferItemPresentationModel) {
-        presenterScope.launch {
-            try {
-                val selectedProfile =
-                    selectedUserProfile.value
-                        ?: throw IllegalStateException("selectedUserProfile is null")
-                when (val eligibility = takeOfferCoordinator.checkTakeOfferEligibility(item, selectedProfile)) {
-                    is TakeOfferEligibility.NotEnoughReputation -> {
-                        applyNotEnoughReputation(eligibility)
-                        _showNotEnoughReputationDialog.value = true
-                    }
-                    is TakeOfferEligibility.ReputationUnknown ->
-                        showSnackbar(eligibility.message, type = SnackbarType.ERROR)
-                    // The score has grown since the list was marked
-                    is TakeOfferEligibility.Eligible -> takeOffer()
-                }
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                log.e("showReputationRequirementInfo call failed", e)
             }
         }
     }

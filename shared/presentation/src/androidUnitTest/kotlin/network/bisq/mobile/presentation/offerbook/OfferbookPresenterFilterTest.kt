@@ -660,6 +660,35 @@ class OfferbookPresenterFilterTest : PlatformPresentationKoinTestBase() {
             )
         }
 
+    /** A memoized score holds only while my snapshot entry is unchanged, so a score that grows is picked up. */
+    @Test
+    fun test_memoized_reputation_refetched_when_my_snapshot_entry_changes() =
+        runTest {
+            val snapshot = MutableStateFlow<Map<String, Long>>(emptyMap())
+            val reputationService =
+                mockk<ReputationServiceFacade> {
+                    every { scoreByUserProfileId } returns snapshot
+                    coEvery { getReputation(any()) } returns Result.success(ReputationScoreVO(Long.MAX_VALUE, 5.0, 1))
+                }
+            val allOffers =
+                listOf(
+                    makeOffer("b1", isMy = false, quoteMethods = listOf("SEPA"), baseMethods = listOf("MAIN_CHAIN"), direction = DirectionEnum.BUY),
+                )
+            val presenter = buildPresenterWithOffers(allOffers, reputationService)
+            runCurrent()
+            presenter.onSelectDirection(DirectionEnum.SELL)
+            awaitSortedCount(presenter, allOffers.size)
+            coVerify(exactly = 1) { reputationService.getReputation(any()) }
+
+            snapshot.value = mapOf("me" to 30_000L)
+            presenter.onSelectDirection(DirectionEnum.BUY)
+            awaitSortedCount(presenter, 0)
+            presenter.onSelectDirection(DirectionEnum.SELL)
+            awaitSortedCount(presenter, allOffers.size)
+
+            coVerify(exactly = 2) { reputationService.getReputation(any()) }
+        }
+
     /**
      * Regression for the "offers appear seconds late" field report: every BUY-direction offer needs
      * MY reputation score (I would be the seller), and the pipeline used to fetch it once PER OFFER —
@@ -672,6 +701,7 @@ class OfferbookPresenterFilterTest : PlatformPresentationKoinTestBase() {
         runTest {
             val reputationService =
                 mockk<ReputationServiceFacade> {
+                    every { scoreByUserProfileId } returns MutableStateFlow(emptyMap())
                     coEvery { getReputation(any()) } returns Result.success(ReputationScoreVO(Long.MAX_VALUE, 5.0, 1))
                 }
             // direction = BUY -> maker buys -> I would sell -> shown on the SELL tab, needs MY score
@@ -739,6 +769,7 @@ class OfferbookPresenterFilterTest : PlatformPresentationKoinTestBase() {
         runTest {
             val reputationService =
                 mockk<ReputationServiceFacade> {
+                    every { scoreByUserProfileId } returns MutableStateFlow(emptyMap())
                     coEvery { getReputation(any()) } throws RuntimeException("network layer blew up")
                 }
             val allOffers =
@@ -812,6 +843,7 @@ class OfferbookPresenterFilterTest : PlatformPresentationKoinTestBase() {
             val gate = CompletableDeferred<Unit>()
             val reputationService =
                 mockk<ReputationServiceFacade> {
+                    every { scoreByUserProfileId } returns MutableStateFlow(emptyMap())
                     coEvery { getReputation(any()) } coAnswers {
                         gate.await()
                         Result.success(ReputationScoreVO(Long.MAX_VALUE, 5.0, 1))
@@ -845,6 +877,7 @@ class OfferbookPresenterFilterTest : PlatformPresentationKoinTestBase() {
         runTest {
             val reputationService =
                 mockk<ReputationServiceFacade> {
+                    every { scoreByUserProfileId } returns MutableStateFlow(emptyMap())
                     coEvery { getReputation(any()) } coAnswers {
                         delay(500)
                         Result.success(ReputationScoreVO(Long.MAX_VALUE, 5.0, 1))

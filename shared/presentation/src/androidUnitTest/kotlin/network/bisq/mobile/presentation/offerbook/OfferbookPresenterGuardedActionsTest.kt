@@ -6,6 +6,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.spyk
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -41,6 +42,7 @@ import network.bisq.mobile.presentation.common.test_utils.FakeConfigServiceFacad
 import network.bisq.mobile.presentation.common.test_utils.MainPresenterTestFactory
 import network.bisq.mobile.presentation.common.test_utils.TestApplicationLifecycleService
 import network.bisq.mobile.presentation.common.test_utils.testOffersBelowReputationService
+import network.bisq.mobile.presentation.common.test_utils.testReputationServiceFacade
 import network.bisq.mobile.presentation.common.ui.base.GlobalUiManager
 import network.bisq.mobile.presentation.common.ui.components.organisms.SnackbarType
 import network.bisq.mobile.presentation.common.ui.navigation.NavRoute
@@ -282,6 +284,28 @@ class OfferbookPresenterGuardedActionsTest : PlatformPresentationKoinTestBase() 
             coVerify(exactly = 0) { takeOfferCoordinator.selectOfferToTake(any(), any()) }
         }
 
+    /** The check can wait for the score, so no other offer can be picked meanwhile. */
+    @Test
+    fun `tapping a marked offer holds the take guard while its check is pending`() =
+        runTest {
+            val otherOffer = makeOffer(id = "other-offer", isMy = false).also { it.isInvalidDueToReputation = true }
+            val pendingCheck = CompletableDeferred<TakeOfferEligibility>()
+            val takeOfferCoordinator = mockk<TakeOfferCoordinator>(relaxed = true)
+            coEvery { takeOfferCoordinator.checkTakeOfferEligibility(any(), any()) } coAnswers { pendingCheck.await() }
+
+            val presenter = buildPresenter(offers = listOf(otherOffer), takeOfferCoordinator = takeOfferCoordinator)
+            presenter.onOfferSelected(otherOffer)
+            advanceUntilIdle()
+
+            assertFalse(presenter.isTakeOfferEnabled.value)
+
+            pendingCheck.complete(TakeOfferEligibility.NotEnoughReputation("headline", "message", isSellerAsTakerWarning = true))
+            advanceUntilIdle()
+
+            assertTrue(presenter.showNotEnoughReputationDialog.value)
+            assertTrue(presenter.isTakeOfferEnabled.value)
+        }
+
     /** The list was marked with an older score: the tap decides on the current one. */
     @Test
     fun `tapping a marked offer the user can now cover starts the wizard`() =
@@ -421,7 +445,7 @@ class OfferbookPresenterGuardedActionsTest : PlatformPresentationKoinTestBase() 
         offersService: OffersServiceFacade = mockk(relaxed = true),
         takeOfferCoordinator: TakeOfferCoordinator = mockk(relaxed = true),
         createOfferCoordinator: CreateOfferCoordinator = mockk(relaxed = true),
-        reputationService: ReputationServiceFacade = mockk(relaxed = true),
+        reputationService: ReputationServiceFacade = testReputationServiceFacade(),
         userProfileServiceFacade: UserProfileServiceFacade = mockk(relaxed = true),
         mainPresenter: MainPresenter =
             MainPresenterTestFactory.create(

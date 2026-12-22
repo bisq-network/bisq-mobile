@@ -30,14 +30,16 @@ private val ZERO_REPUTATION = ReputationScoreVO(totalScore = 0L, fiveSystemScore
  * The two failure shapes are not interchangeable. The client facade returns `Result.failure` for
  * an unknown peer in release builds, while in debug it calls the API and can throw instead.
  *
- * A *completed* failure is ambiguous but recoverable: `ClientReputationServiceFacade.getReputation`
- * reads a local snapshot filled asynchronously by `subscribeUserReputation()`, so "absent" means
- * either the peer has no reputation or nothing has loaded yet.
+ * A completed "not found" ([NoSuchElementException]) is ambiguous but recoverable:
+ * `ClientReputationServiceFacade.getReputation` reads a local snapshot filled asynchronously by
+ * `subscribeUserReputation()`, so "absent" means either the peer has no reputation or nothing has
+ * loaded yet.
  * [ReputationServiceFacade.scoreByUserProfileId] separates the two — it starts empty and is only
  * ever replaced wholesale by a payload, so a non-empty map without this peer proves a snapshot
- * arrived and the peer is genuinely unscored. If the map does hold the peer, the lookup failed for
- * another reason (the snapshot landed right after it, or the API call failed) and the score stays
- * unknown.
+ * arrived and the peer is genuinely unscored. If the map does hold the peer, the snapshot landed
+ * right after the lookup and the score stays unknown. Any other completed failure, such as a debug
+ * build's API call timing out, stays unknown too: a debug build reads dev-mode scores from the API,
+ * which the snapshot never holds, so its absence there proves nothing.
  *
  * A *thrown* lookup carries no such information: the call never reached a verdict, so the
  * snapshot says nothing about this peer and the result stays unknown. Feeding it through the
@@ -66,6 +68,7 @@ internal suspend fun ReputationServiceFacade.resolveReputation(profileId: String
             return null
         }
     result.getOrNull()?.let { return it }
+    if (result.exceptionOrNull() !is NoSuchElementException) return null
     val scores = scoreByUserProfileId.value
     return if (scores.isNotEmpty() && profileId !in scores) ZERO_REPUTATION else null
 }
@@ -99,11 +102,13 @@ internal fun ReputationServiceFacade.observeReputation(profileId: String): Flow<
  * For an action that must decide on the score once, such as gating a tap: waits for the first known
  * verdict instead of treating "not loaded yet" as "no reputation". Returns null when it is still
  * unknown after [timeout], which callers must not present as a zero score. A score that is already
- * known is returned without waiting for the snapshot.
+ * known is returned without waiting for the snapshot; [timeout] bounds the first lookup too, which
+ * is a network call on a debug build.
  */
 internal suspend fun ReputationServiceFacade.awaitReputation(
     profileId: String,
     timeout: Duration = 10.seconds,
 ): ReputationScoreVO? =
-    resolveReputation(profileId)
-        ?: withTimeoutOrNull(timeout) { observeReputation(profileId).filterNotNull().first() }
+    withTimeoutOrNull(timeout) {
+        resolveReputation(profileId) ?: observeReputation(profileId).filterNotNull().first()
+    }

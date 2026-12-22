@@ -465,7 +465,7 @@ class TakeOfferCoordinatorTest : PlatformPresentationKoinTestBase() {
     /** A failed lookup and a snapshot that has not arrived yet: the score is not known. */
     private fun unknownReputation(): ReputationServiceFacade =
         mockk<ReputationServiceFacade>(relaxed = true).also {
-            coEvery { it.getReputation(any()) } returns Result.failure(RuntimeException("Reputation of user id not cached yet"))
+            coEvery { it.getReputation(any()) } returns Result.failure(NoSuchElementException("Reputation of user id not cached yet"))
             every { it.scoreByUserProfileId } returns MutableStateFlow(emptyMap())
         }
 

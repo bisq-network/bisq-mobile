@@ -6,6 +6,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -15,6 +16,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 
 class PeerReputationTest {
     private val scores = MutableStateFlow<Map<String, Long>>(emptyMap())
@@ -98,6 +100,28 @@ class PeerReputationTest {
             coEvery { facade.getReputation(PROFILE_ID) } returns Result.failure(NoSuchElementException())
 
             assertNull(facade.awaitReputation(PROFILE_ID))
+        }
+
+    /** A debug build's API call can fail too, and its dev-mode scores are never in the snapshot. */
+    @Test
+    fun `a failed lookup other than not found stays unknown`() =
+        runTest {
+            coEvery { facade.getReputation(PROFILE_ID) } returns Result.failure(IllegalStateException("request timed out"))
+            scores.value = mapOf("someone-else" to 500L)
+
+            assertNull(facade.resolveReputation(PROFILE_ID))
+        }
+
+    @Test
+    fun `the timeout bounds a slow first lookup`() =
+        runTest {
+            coEvery { facade.getReputation(PROFILE_ID) } coAnswers {
+                delay(30.seconds)
+                Result.success(SCORE)
+            }
+
+            assertNull(facade.awaitReputation(PROFILE_ID, timeout = 10.seconds))
+            assertEquals(10.seconds.inWholeMilliseconds, testScheduler.currentTime)
         }
 
     private companion object {

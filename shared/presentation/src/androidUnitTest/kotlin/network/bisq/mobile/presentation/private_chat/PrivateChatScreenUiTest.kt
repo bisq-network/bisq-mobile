@@ -115,7 +115,7 @@ class PrivateChatScreenUiTest : PresentationInjectComposeUiTestBase() {
         every { privateChatServiceFacade.channels } returns channels
         every { userProfileServiceFacade.ignoredProfileIds } returns ignoredProfileIds
         every { userProfileServiceFacade.userProfiles } returns MutableStateFlow(listOf(me))
-        coEvery { reputationServiceFacade.getReputation(any()) } returns Result.failure(IllegalStateException("none"))
+        coEvery { reputationServiceFacade.getReputation(any()) } returns Result.failure(NoSuchElementException("none"))
     }
 
     private fun renderScreen() {
