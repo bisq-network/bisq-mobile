@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
+import network.bisq.mobile.data.model.market.MarketPriceItem
 import network.bisq.mobile.data.model.offerbook.MarketListItem
 import network.bisq.mobile.data.model.offerbook.OfferbookFilterConfig
 import network.bisq.mobile.data.model.offerbook.OfferbookFilterConfigs
@@ -124,6 +125,7 @@ class OfferbookPresenterFilterTest : PlatformPresentationKoinTestBase() {
     private fun buildPresenterWithOffers(
         allOffers: List<OfferItemPresentationModel>,
         reputationService: ReputationServiceFacade = testReputationServiceFacade(),
+        pricedMarkets: Boolean = false,
     ): OfferbookPresenter {
         // --- Mocks and fakes for MainPresenter ---
         val mainPresenter =
@@ -153,12 +155,12 @@ class OfferbookPresenterFilterTest : PlatformPresentationKoinTestBase() {
         coEvery { offerUserProfileService.isUserIgnored(any()) } returns false
         coEvery { offerUserProfileService.getUserProfileIcon(any(), any()) } returns mockk(relaxed = true)
         coEvery { offerUserProfileService.getUserProfileIcon(any()) } returns mockk(relaxed = true)
-        // Market price and reputation services (not exercised in these SELL-offer tests)
+        // Market price and reputation services (prices only where a test compares reputation)
         val marketPriceServiceFacade =
             object : MarketPriceServiceFacade(mockk(relaxed = true)) {
-                override fun findMarketPriceItem(marketVO: MarketVO) = null
+                override fun findMarketPriceItem(marketVO: MarketVO) = if (pricedMarkets) priceItem(marketVO) else null
 
-                override fun findUSDMarketPriceItem() = null
+                override fun findUSDMarketPriceItem() = if (pricedMarkets) priceItem(marketFlow.value.market) else null
 
                 override fun refreshSelectedFormattedMarketPrice() {}
 
@@ -189,6 +191,8 @@ class OfferbookPresenterFilterTest : PlatformPresentationKoinTestBase() {
         presenter.onViewAttached()
         return presenter
     }
+
+    private fun priceItem(market: MarketVO) = MarketPriceItem(market, with(PriceQuoteVOFactory) { fromPrice(100_00L, market) }, formattedPrice = "100")
 
     private suspend fun awaitBaseline(
         presenter: OfferbookPresenter,
@@ -658,6 +662,21 @@ class OfferbookPresenterFilterTest : PlatformPresentationKoinTestBase() {
                 },
                 "All visible offers should have WISE or REVOLUT as payment method",
             )
+        }
+
+    /** A known zero score marks a BUY offer whose minimum it cannot cover, as the list renders it. */
+    @Test
+    fun test_known_zero_reputation_marks_buy_offer_short_of_reputation() =
+        runTest {
+            val reputationService = testReputationServiceFacade(ReputationScoreVO(0, 0.0, 0))
+            val offer = makeOffer("b1", isMy = false, quoteMethods = listOf("SEPA"), baseMethods = listOf("MAIN_CHAIN"), direction = DirectionEnum.BUY)
+            val presenter = buildPresenterWithOffers(listOf(offer), reputationService, pricedMarkets = true)
+            runCurrent()
+
+            presenter.onSelectDirection(DirectionEnum.SELL)
+            awaitSortedCount(presenter, 1)
+
+            assertTrue(presenter.sortedFilteredOffers.value.single().isInvalidDueToReputation)
         }
 
     /** A memoized score holds only while my snapshot entry is unchanged, so a score that grows is picked up. */
