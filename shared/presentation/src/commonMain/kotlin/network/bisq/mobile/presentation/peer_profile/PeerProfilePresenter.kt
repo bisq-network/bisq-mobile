@@ -8,9 +8,10 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
@@ -84,12 +85,19 @@ class PeerProfilePresenter(
     private var peerOffersJob: Job? = null
     private var hasTradedWithJob: Job? = null
 
-    /** The loaded offer models by id, so a row tap resolves to the exact model the wizard needs. */
+    /** The published offer models by id, so a row tap resolves to the exact model the wizard needs. */
     private var peerOfferModels: Map<String, OfferItemPresentationModel> = emptyMap()
+
+    /** The latest offers read and whether more may follow; null until the first read. */
+    private val loadedPeerOffers = MutableStateFlow<Pair<AuthorOffersSnapshot, Boolean>?>(null)
+
+    // A take still waiting on the eligibility check; cancelled on hide so a late verdict cannot
+    // open the wizard over whatever screen the user moved to.
+    private var pendingTakeJob: Job? = null
 
     private var loadProfileJob: Job? = null
     private var reputationJob: Job? = null
-    private var myReputationJob: Job? = null
+    private var peerOffersPublishJob: Job? = null
 
     /**
      * Binds this presenter to one peer, once. The screen's `LaunchedEffect` re-fires whenever this
@@ -112,8 +120,8 @@ class PeerProfilePresenter(
         loadProfile(profileId)
         observeIgnoredState(profileId)
         observeContactState(profileId)
+        publishPeerOffers()
         loadPeerOffers(profileId)
-        observeMyReputation()
         loadHasTradedWith(profileId)
         // Off the take-offer tap path on purpose: on Connect the history read is a node round trip.
         presenterScope.launch {
@@ -129,6 +137,18 @@ class PeerProfilePresenter(
     override fun onViewRevealed() {
         super.onViewRevealed()
         _isTakeOfferEnabled.value = true
+    }
+
+    /**
+     * The eligibility check can wait for the score, and this scope outlives the screen on the back
+     * stack. Without the cancel, a verdict arriving after the user left (e.g. through a trade
+     * notification) would open the take wizard on top of that screen, and a second tap after
+     * coming back — the guard re-arms on reveal — would start a second take alongside it.
+     */
+    override fun onViewHidden() {
+        super.onViewHidden()
+        pendingTakeJob?.cancel()
+        pendingTakeJob = null
     }
 
     // Renders from the facade's StateFlow so a mutation here is already reflected on the
@@ -571,7 +591,7 @@ class PeerProfilePresenter(
                     while (true) {
                         val snapshot = offersServiceFacade.offersByAuthor(profileId)
                         val stillSyncing = snapshot.mayBeIncomplete && retriesLeft > 0
-                        publishPeerOffers(snapshot, stillSyncing)
+                        loadedPeerOffers.value = snapshot to stillSyncing
                         if (!stillSyncing) break
                         retriesLeft--
                         delay(PEER_OFFERS_SYNC_RETRY_MS)
@@ -580,39 +600,47 @@ class PeerProfilePresenter(
                     throw e
                 } catch (e: Exception) {
                     log.e(e) { "Failed to load the peer's offers" }
-                    _uiState.update { it.copy(isPeerOffersSyncing = false) }
+                    // Through the pipeline too, so a later re-mark does not bring the syncing row back.
+                    val last = loadedPeerOffers.value
+                    if (last != null) {
+                        loadedPeerOffers.value = last.first to false
+                    } else {
+                        _uiState.update { it.copy(isPeerOffersSyncing = false) }
+                    }
                 }
             }
     }
 
-    private suspend fun publishPeerOffers(
-        snapshot: AuthorOffersSnapshot,
-        stillSyncing: Boolean,
-    ) {
-        val gatedOfferIds = findReputationGatedOfferIds(snapshot.offers)
-        peerOfferModels = snapshot.offers.associateBy { it.offerId }
-        val groups = PeerOffersMarketGroupUiState.groupByMarket(snapshot.offers)
-        _uiState.update {
-            it.copy(peerOffers = groups, reputationGatedOfferIds = gatedOfferIds, isPeerOffersSyncing = stillSyncing)
-        }
-    }
-
-    /** Re-marks the rows when my score arrives or changes, which the offers alone would not do. */
-    private fun observeMyReputation() {
-        myReputationJob?.cancel()
-        myReputationJob =
+    /**
+     * Publishes the offers together with their reputation marks, re-marking them when my score
+     * arrives or changes, which the offers alone would not do. One latest-wins pipeline: computing
+     * the marks can suspend (a thread hop on the node, a round trip on a debug client), and a pass
+     * over an older offer list or an older score must not overwrite a newer one. The first
+     * emission of the score is kept, so a score landing before this subscribes is not lost.
+     */
+    private fun publishPeerOffers() {
+        peerOffersPublishJob?.cancel()
+        peerOffersPublishJob =
             presenterScope.launch {
                 combine(
-                    userProfileServiceFacade.selectedUserProfile,
-                    reputationServiceFacade.scoreByUserProfileId,
-                ) { profile, scores -> profile?.id?.let { scores[it] to scores.isNotEmpty() } }
-                    .distinctUntilChanged()
-                    .drop(1)
-                    .collect {
-                        val offers = peerOfferModels.values.toList()
-                        if (offers.isEmpty()) return@collect
-                        val gatedOfferIds = findReputationGatedOfferIds(offers)
-                        _uiState.update { it.copy(reputationGatedOfferIds = gatedOfferIds) }
+                    loadedPeerOffers.filterNotNull(),
+                    combine(
+                        userProfileServiceFacade.selectedUserProfile,
+                        reputationServiceFacade.scoreByUserProfileId,
+                    ) { profile, scores -> profile?.id?.let { scores[it] to scores.isNotEmpty() } }
+                        .distinctUntilChanged(),
+                ) { loaded, _ -> loaded }
+                    .collectLatest { (snapshot, stillSyncing) ->
+                        val gatedOfferIds = findReputationGatedOfferIds(snapshot.offers)
+                        peerOfferModels = snapshot.offers.associateBy { it.offerId }
+                        val groups = PeerOffersMarketGroupUiState.groupByMarket(snapshot.offers)
+                        _uiState.update {
+                            it.copy(
+                                peerOffers = groups,
+                                reputationGatedOfferIds = gatedOfferIds,
+                                isPeerOffersSyncing = stillSyncing,
+                            )
+                        }
                     }
             }
     }
@@ -680,40 +708,41 @@ class PeerProfilePresenter(
             log.w { "Tapped peer offer is no longer loaded; ignoring" }
             return
         }
-        guardedSuspendAction(_isTakeOfferEnabled, "onPeerOfferClick", reEnableGuardOnComplete = false) {
-            try {
-                val myProfile = userProfileServiceFacade.selectedUserProfile.value
-                checkNotNull(myProfile) { "No selected user profile" }
-                when (val eligibility = takeOfferCoordinator.checkTakeOfferEligibility(offer, myProfile)) {
-                    is TakeOfferEligibility.Eligible -> {
-                        takeOfferCoordinator.selectOfferToTake(offer, myProfile.id)
-                        navigateTo(takeOfferCoordinator.firstScreen())
-                    }
-                    is TakeOfferEligibility.NotEnoughReputation -> {
-                        _uiState.update {
-                            it.copy(
-                                notEnoughReputation =
-                                    NotEnoughReputationUiState(
-                                        headline = eligibility.headline,
-                                        message = eligibility.message,
-                                        isSellerAsTakerWarning = eligibility.isSellerAsTakerWarning,
-                                    ),
-                            )
+        pendingTakeJob =
+            guardedSuspendAction(_isTakeOfferEnabled, "onPeerOfferClick", reEnableGuardOnComplete = false) {
+                try {
+                    val myProfile = userProfileServiceFacade.selectedUserProfile.value
+                    checkNotNull(myProfile) { "No selected user profile" }
+                    when (val eligibility = takeOfferCoordinator.checkTakeOfferEligibility(offer, myProfile)) {
+                        is TakeOfferEligibility.Eligible -> {
+                            takeOfferCoordinator.selectOfferToTake(offer, myProfile.id)
+                            navigateTo(takeOfferCoordinator.firstScreen())
                         }
-                        _isTakeOfferEnabled.value = true
+                        is TakeOfferEligibility.NotEnoughReputation -> {
+                            _uiState.update {
+                                it.copy(
+                                    notEnoughReputation =
+                                        NotEnoughReputationUiState(
+                                            headline = eligibility.headline,
+                                            message = eligibility.message,
+                                            isSellerAsTakerWarning = eligibility.isSellerAsTakerWarning,
+                                        ),
+                                )
+                            }
+                            _isTakeOfferEnabled.value = true
+                        }
+                        is TakeOfferEligibility.ReputationUnknown -> {
+                            showSnackbar(eligibility.message, type = SnackbarType.ERROR)
+                            _isTakeOfferEnabled.value = true
+                        }
                     }
-                    is TakeOfferEligibility.ReputationUnknown -> {
-                        showSnackbar(eligibility.message, type = SnackbarType.ERROR)
-                        _isTakeOfferEnabled.value = true
-                    }
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    log.e(e) { "Failed to start taking the peer's offer" }
+                    showSnackbar(takeOfferStartFailureMessage(e, offer.offerId), type = SnackbarType.ERROR)
+                    _isTakeOfferEnabled.value = true
                 }
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                log.e(e) { "Failed to start taking the peer's offer" }
-                showSnackbar(takeOfferStartFailureMessage(e, offer.offerId), type = SnackbarType.ERROR)
-                _isTakeOfferEnabled.value = true
             }
-        }
     }
 
     private companion object {

@@ -5,6 +5,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
@@ -362,6 +363,72 @@ class PeerProfileTradeAgainPresenterTest : PresentationKoinTestBase() {
             assertTrue(presenter.isTakeOfferEnabled.value)
             coVerify(exactly = 0) { takeOfferCoordinator.selectOfferToTake(any(), any()) }
             verify(exactly = 0) { navigationManager.navigate(any(), any(), any()) }
+        }
+
+    /** Leaving the screen, e.g. through a trade notification, drops the take still waiting on its check. */
+    @Test
+    fun `a take still pending when the screen is hidden never opens the wizard`() =
+        runTest {
+            every { tradesServiceFacade.openTradeItems } returns MutableStateFlow(listOf(openTradeWith(peer)))
+            stubOffers(peerOffer("o1"))
+            val pendingCheck = CompletableDeferred<TakeOfferEligibility>()
+            coEvery { takeOfferCoordinator.checkTakeOfferEligibility(any(), any()) } coAnswers { pendingCheck.await() }
+            every { takeOfferCoordinator.firstScreen() } returns NavRoute.TakeOfferReviewTrade
+
+            val presenter = startPresenter()
+            presenter.onAction(PeerProfileUiAction.OnPeerOfferClick("o1"))
+            advanceUntilIdle()
+
+            presenter.onViewHidden()
+            pendingCheck.complete(TakeOfferEligibility.Eligible)
+            advanceUntilIdle()
+
+            coVerify(exactly = 0) { takeOfferCoordinator.selectOfferToTake(any(), any()) }
+            verify(exactly = 0) { navigationManager.navigate(any(), any(), any()) }
+
+            presenter.onViewRevealed()
+            assertTrue(presenter.isTakeOfferEnabled.value)
+        }
+
+    /** A slow pass over an older score must not overwrite the marks of a newer one. */
+    @Test
+    fun `a score arriving while the first marking is still pending wins over it`() =
+        runTest {
+            every { tradesServiceFacade.openTradeItems } returns MutableStateFlow(listOf(openTradeWith(peer)))
+            stubOffers(peerOffer("o1", direction = DirectionEnum.BUY))
+            val snapshot = MutableStateFlow<Map<String, Long>>(emptyMap())
+            val firstLookup = CompletableDeferred<Result<ReputationScoreVO>>()
+            var myLookups = 0
+            val reputationService =
+                mockk<ReputationServiceFacade> {
+                    every { scoreByUserProfileId } returns snapshot
+                    coEvery { getReputation(any()) } returns Result.failure(NoSuchElementException("not in snapshot"))
+                    coEvery { getReputation(OWN_ID) } coAnswers {
+                        if (myLookups++ == 0) firstLookup.await() else Result.failure(NoSuchElementException("not in snapshot"))
+                    }
+                }
+
+            val presenter = startPresenter(reputationServiceFacade = reputationService, marketPriceServiceFacade = pricedMarkets())
+
+            // A snapshot without me lands while the first pass still waits: my score is a known zero
+            snapshot.value = mapOf("someone-else" to 50_000L)
+            advanceUntilIdle()
+            assertEquals(setOf("o1"), presenter.uiState.value.reputationGatedOfferIds)
+
+            // The stale first pass completing late with a high score changes nothing
+            firstLookup.complete(Result.success(ReputationScoreVO(totalScore = 100_000L, fiveSystemScore = 5.0, ranking = 1)))
+            advanceUntilIdle()
+            assertEquals(setOf("o1"), presenter.uiState.value.reputationGatedOfferIds)
+        }
+
+    private fun pricedMarkets(): MarketPriceServiceFacade =
+        mockk(relaxed = true) {
+            every { findMarketPriceItem(any()) } answers {
+                val market = firstArg<MarketVO>()
+                MarketPriceItem(market, with(PriceQuoteVOFactory) { fromPrice(100_00L, market) }, formattedPrice = "100")
+            }
+            every { findUSDMarketPriceItem() } returns
+                MarketPriceItem(usdMarket, with(PriceQuoteVOFactory) { fromPrice(100_00L, usdMarket) }, formattedPrice = "100")
         }
 
     @Test

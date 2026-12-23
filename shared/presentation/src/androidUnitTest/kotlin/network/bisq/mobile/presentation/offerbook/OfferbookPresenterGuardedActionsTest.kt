@@ -306,6 +306,31 @@ class OfferbookPresenterGuardedActionsTest : PlatformPresentationKoinTestBase() 
             assertTrue(presenter.isTakeOfferEnabled.value)
         }
 
+    /** Leaving the screen, e.g. through a trade notification, drops the take still waiting on its check. */
+    @Test
+    fun `a take still pending when the screen is hidden never opens the wizard`() =
+        runTest {
+            val otherOffer = makeOffer(id = "other-offer", isMy = false)
+            val pendingCheck = CompletableDeferred<TakeOfferEligibility>()
+            val takeOfferCoordinator = mockk<TakeOfferCoordinator>(relaxed = true)
+            coEvery { takeOfferCoordinator.checkTakeOfferEligibility(any(), any()) } coAnswers { pendingCheck.await() }
+            every { takeOfferCoordinator.firstScreen() } returns NavRoute.TakeOfferReviewTrade
+
+            val presenter = buildPresenter(offers = listOf(otherOffer), takeOfferCoordinator = takeOfferCoordinator)
+            presenter.onOfferSelected(otherOffer)
+            advanceUntilIdle()
+
+            presenter.onViewHidden()
+            pendingCheck.complete(TakeOfferEligibility.Eligible)
+            advanceUntilIdle()
+
+            coVerify(exactly = 0) { takeOfferCoordinator.selectOfferToTake(any(), any()) }
+            verify(exactly = 0) { navigationManager.navigate(NavRoute.TakeOfferReviewTrade, any(), any()) }
+
+            presenter.onViewRevealed()
+            assertTrue(presenter.isTakeOfferEnabled.value)
+        }
+
     /** The list was marked with an older score: the tap decides on the current one. */
     @Test
     fun `tapping a marked offer the user can now cover starts the wizard`() =

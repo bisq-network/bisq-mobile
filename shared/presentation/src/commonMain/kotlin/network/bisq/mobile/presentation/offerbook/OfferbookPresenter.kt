@@ -4,6 +4,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -107,6 +108,10 @@ open class OfferbookPresenter(
     // offer objects, and a list equal to the previous one would not reach the screen again.
     private val _reputationGatedOfferIds = MutableStateFlow<Set<String>>(emptySet())
     val reputationGatedOfferIds: StateFlow<Set<String>> = _reputationGatedOfferIds.asStateFlow()
+
+    // A take still waiting on the eligibility check; cancelled on hide so a late verdict cannot
+    // open the wizard over whatever screen the user moved to.
+    private var pendingTakeJob: Job? = null
 
     private val _contactTags = MutableStateFlow<Map<String, String>>(emptyMap())
     val contactTags: StateFlow<Map<String, String>> = _contactTags.asStateFlow()
@@ -213,6 +218,18 @@ open class OfferbookPresenter(
     override fun onViewRevealed() {
         super.onViewRevealed()
         resetTransientViewState()
+    }
+
+    /**
+     * The take's eligibility check can wait for the score, and this scope outlives the screen on
+     * the back stack. Without the cancel, a verdict arriving after the user left (e.g. through a
+     * trade notification) would open the take wizard on top of that screen, and a second tap after
+     * coming back — the guard re-arms on reveal — would start a second take alongside it.
+     */
+    override fun onViewHidden() {
+        super.onViewHidden()
+        pendingTakeJob?.cancel()
+        pendingTakeJob = null
     }
 
     /**
@@ -759,53 +776,54 @@ open class OfferbookPresenter(
             log.w { "takeOffer called with no selected offer; ignoring" }
             return
         }
-        guardedSuspendAction(
-            _isTakeOfferEnabled,
-            "takeOffer",
-            reEnableGuardOnComplete = false,
-        ) {
-            runCatching {
-                require(!item.isMyOffer)
-                val selectedProfile = selectedUserProfile.value
-                require(selectedProfile != null)
-                try {
-                    when (val eligibility = takeOfferCoordinator.checkTakeOfferEligibility(item, selectedProfile)) {
-                        is TakeOfferEligibility.Eligible -> {
-                            takeOfferCoordinator.selectOfferToTake(item, selectedProfile.id)
-                            navigateTo(takeOfferCoordinator.firstScreen())
+        pendingTakeJob =
+            guardedSuspendAction(
+                _isTakeOfferEnabled,
+                "takeOffer",
+                reEnableGuardOnComplete = false,
+            ) {
+                runCatching {
+                    require(!item.isMyOffer)
+                    val selectedProfile = selectedUserProfile.value
+                    require(selectedProfile != null)
+                    try {
+                        when (val eligibility = takeOfferCoordinator.checkTakeOfferEligibility(item, selectedProfile)) {
+                            is TakeOfferEligibility.Eligible -> {
+                                takeOfferCoordinator.selectOfferToTake(item, selectedProfile.id)
+                                navigateTo(takeOfferCoordinator.firstScreen())
+                            }
+                            is TakeOfferEligibility.NotEnoughReputation -> {
+                                applyNotEnoughReputation(eligibility)
+                                _showNotEnoughReputationDialog.value = true
+                                _isTakeOfferEnabled.value = true
+                            }
+                            is TakeOfferEligibility.ReputationUnknown -> {
+                                showSnackbar(eligibility.message, type = SnackbarType.ERROR)
+                                _isTakeOfferEnabled.value = true
+                            }
                         }
-                        is TakeOfferEligibility.NotEnoughReputation -> {
-                            applyNotEnoughReputation(eligibility)
-                            _showNotEnoughReputationDialog.value = true
-                            _isTakeOfferEnabled.value = true
-                        }
-                        is TakeOfferEligibility.ReputationUnknown -> {
-                            showSnackbar(eligibility.message, type = SnackbarType.ERROR)
-                            _isTakeOfferEnabled.value = true
-                        }
+                    } catch (e: Exception) {
+                        // Cancellation must propagate — swallowing it here would keep a dead
+                        // coroutine's error handling running (and hide the cancellation itself).
+                        if (e is CancellationException) throw e
+                        log.e("Failed to start taking offer ${item.offerId}", e)
+                        showSnackbar(
+                            takeOfferStartFailureMessage(e, item.offerId),
+                            type = SnackbarType.ERROR,
+                        )
+                        _isTakeOfferEnabled.value = true
                     }
-                } catch (e: Exception) {
-                    // Cancellation must propagate — swallowing it here would keep a dead
-                    // coroutine's error handling running (and hide the cancellation itself).
-                    if (e is CancellationException) throw e
-                    log.e("Failed to start taking offer ${item.offerId}", e)
+                }.onFailure {
+                    if (it is CancellationException) throw it
+                    log.e(it) { "Failed to take offer ${item.offerId}" }
                     showSnackbar(
-                        takeOfferStartFailureMessage(e, item.offerId),
+                        "mobile.bisqEasy.offerbook.unableToTakeOffer".i18n(item.offerId),
                         type = SnackbarType.ERROR,
                     )
+                    deselectOffer()
                     _isTakeOfferEnabled.value = true
                 }
-            }.onFailure {
-                if (it is CancellationException) throw it
-                log.e(it) { "Failed to take offer ${item.offerId}" }
-                showSnackbar(
-                    "mobile.bisqEasy.offerbook.unableToTakeOffer".i18n(item.offerId),
-                    type = SnackbarType.ERROR,
-                )
-                deselectOffer()
-                _isTakeOfferEnabled.value = true
             }
-        }
     }
 
     private fun applyNotEnoughReputation(result: TakeOfferEligibility.NotEnoughReputation) {
