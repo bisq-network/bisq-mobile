@@ -37,9 +37,9 @@ private val ZERO_REPUTATION = ReputationScoreVO(totalScore = 0L, fiveSystemScore
  * [ReputationServiceFacade.scoreByUserProfileId] separates the two — it starts empty and is only
  * ever replaced wholesale by a payload, so a non-empty map without this peer proves a snapshot
  * arrived and the peer is genuinely unscored. If the map does hold the peer, the snapshot landed
- * right after the lookup and the score stays unknown. Any other completed failure, such as a debug
- * build's API call timing out, stays unknown too: a debug build reads dev-mode scores from the API,
- * which the snapshot never holds, so its absence there proves nothing.
+ * right after the lookup and the score stays unknown. Any other completed failure stays unknown too:
+ * it reached no verdict. A debug build asks the API first, for dev-mode scores the snapshot never
+ * holds, and answers from the snapshot when that call fails, so it too reports a cache miss.
  *
  * A *thrown* lookup carries no such information: the call never reached a verdict, so the
  * snapshot says nothing about this peer and the result stays unknown. Feeding it through the
