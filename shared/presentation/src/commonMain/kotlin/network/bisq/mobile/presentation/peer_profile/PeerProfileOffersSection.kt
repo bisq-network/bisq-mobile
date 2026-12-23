@@ -267,25 +267,20 @@ internal fun PeerOfferRow(
                 .debouncedClickable(onClick = onClick)
                 .padding(BisqUIConstants.ScreenPadding),
     ) {
-        Row(
+        // Title and price on separate lines: side by side, the price line takes the width it needs
+        // first, and in longer languages the title is left a sliver and breaks letter by letter.
+        BisqText.BaseRegular(
+            text = "$directionalLabel $userName",
+            color = directionColor,
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            BisqText.BaseRegular(
-                text = "$directionalLabel $userName",
-                color = directionColor,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            BisqGap.HHalf()
-            AutoResizeText(
-                text = "@ $priceDisplay",
-                textStyle = BisqTheme.typography.smallLight,
-                overflow = TextOverflow.Ellipsis,
-                maxLines = 1,
-                minimumFontSize = 9.sp,
-            )
-        }
+        )
+        AutoResizeText(
+            text = "@ $priceDisplay",
+            textStyle = BisqTheme.typography.smallLight,
+            overflow = TextOverflow.Ellipsis,
+            maxLines = 1,
+            minimumFontSize = 9.sp,
+        )
         BisqGap.VHalf()
         Row(
             modifier = Modifier.fillMaxWidth(),

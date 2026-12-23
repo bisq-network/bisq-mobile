@@ -8,8 +8,8 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.launchIn
@@ -613,9 +613,12 @@ class PeerProfilePresenter(
 
     /**
      * Publishes the offers together with their reputation marks, re-marking them when my score
-     * arrives or changes, which the offers alone would not do. One latest-wins pipeline: computing
-     * the marks can suspend (a thread hop on the node, a round trip on a debug client), and a pass
-     * over an older offer list or an older score must not overwrite a newer one. The first
+     * arrives or changes, which the offers alone would not do. One pipeline whose passes run one at
+     * a time: computing the marks can suspend (a thread hop on the node, a round trip on a debug
+     * client), so a pass over an older offer list or an older score must not publish after a newer
+     * one. Conflated rather than collected latest: a cold sync re-reads the offers every few
+     * seconds, and cancelling a slow pass on each read would keep the section empty until syncing
+     * ends. A pass finishes and only the newest input waiting behind it runs next. The first
      * emission of the score is kept, so a score landing before this subscribes is not lost.
      */
     private fun publishPeerOffers() {
@@ -630,7 +633,8 @@ class PeerProfilePresenter(
                     ) { profile, scores -> profile?.id?.let { scores[it] to scores.isNotEmpty() } }
                         .distinctUntilChanged(),
                 ) { loaded, _ -> loaded }
-                    .collectLatest { (snapshot, stillSyncing) ->
+                    .conflate()
+                    .collect { (snapshot, stillSyncing) ->
                         val gatedOfferIds = findReputationGatedOfferIds(snapshot.offers)
                         peerOfferModels = snapshot.offers.associateBy { it.offerId }
                         val groups = PeerOffersMarketGroupUiState.groupByMarket(snapshot.offers)

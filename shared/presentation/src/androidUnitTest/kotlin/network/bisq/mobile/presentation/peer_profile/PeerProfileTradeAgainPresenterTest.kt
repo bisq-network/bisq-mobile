@@ -7,9 +7,11 @@ import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import network.bisq.mobile.data.model.market.MarketPriceItem
 import network.bisq.mobile.data.replicated.common.currency.MarketVO
@@ -107,6 +109,7 @@ class PeerProfileTradeAgainPresenterTest : PresentationKoinTestBase() {
                     Result.success(ReputationScoreVO(totalScore = 10_000L, fiveSystemScore = 4.0, ranking = 3))
             },
         marketPriceServiceFacade: MarketPriceServiceFacade = mockk(relaxed = true),
+        settle: Boolean = true,
     ): PeerProfilePresenter {
         val presenter =
             PeerProfilePresenter(
@@ -130,7 +133,7 @@ class PeerProfileTradeAgainPresenterTest : PresentationKoinTestBase() {
                 mainPresenter = mockk<MainPresenter>(relaxed = true),
             )
         presenter.initialize(PEER_ID)
-        advanceUntilIdle()
+        if (settle) advanceUntilIdle()
         return presenter
     }
 
@@ -414,7 +417,7 @@ class PeerProfileTradeAgainPresenterTest : PresentationKoinTestBase() {
             verify(exactly = 0) { navigationManager.navigate(any(), any(), any()) }
         }
 
-    /** A slow pass over an older score must not overwrite the marks of a newer one. */
+    /** A slow pass over an older score finishes first; the newer score is applied after it. */
     @Test
     fun `a score arriving while the first marking is still pending wins over it`() =
         runTest {
@@ -437,12 +440,41 @@ class PeerProfileTradeAgainPresenterTest : PresentationKoinTestBase() {
             // A snapshot without me lands while the first pass still waits: my score is a known zero
             snapshot.value = mapOf("someone-else" to 50_000L)
             advanceUntilIdle()
-            assertEquals(setOf("o1"), presenter.uiState.value.reputationGatedOfferIds)
 
-            // The stale first pass completing late with a high score changes nothing
+            // The first pass completes late with a stale high score; the newer zero still wins
             firstLookup.complete(Result.success(ReputationScoreVO(totalScore = 100_000L, fiveSystemScore = 5.0, ranking = 1)))
             advanceUntilIdle()
             assertEquals(setOf("o1"), presenter.uiState.value.reputationGatedOfferIds)
+        }
+
+    /** A cold sync re-reads the offers every few seconds; a lookup slower than that must not starve the section. */
+    @Test
+    fun `offers still show during a cold sync when the score lookup outlasts the re-read interval`() =
+        runTest {
+            every { tradesServiceFacade.openTradeItems } returns MutableStateFlow(listOf(openTradeWith(peer)))
+            var reads = 0
+            coEvery { offersServiceFacade.offersByAuthor(PEER_ID) } answers {
+                reads++
+                AuthorOffersSnapshot((1..reads).map { peerOffer("o$it", direction = DirectionEnum.BUY) }, mayBeIncomplete = true)
+            }
+            val reputationService =
+                mockk<ReputationServiceFacade> {
+                    every { scoreByUserProfileId } returns MutableStateFlow(emptyMap())
+                    coEvery { getReputation(any()) } returns Result.failure(NoSuchElementException("not in snapshot"))
+                    coEvery { getReputation(OWN_ID) } coAnswers {
+                        delay(5_000)
+                        Result.failure(NoSuchElementException("not in snapshot"))
+                    }
+                }
+
+            val presenter = startPresenter(reputationServiceFacade = reputationService, settle = false)
+            advanceTimeBy(6_000)
+
+            assertTrue(
+                presenter.uiState.value.peerOffers
+                    .isNotEmpty(),
+            )
+            assertTrue(presenter.uiState.value.isPeerOffersSyncing)
         }
 
     private fun pricedMarkets(): MarketPriceServiceFacade =
