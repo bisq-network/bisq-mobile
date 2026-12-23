@@ -331,6 +331,30 @@ class OfferbookPresenterGuardedActionsTest : PlatformPresentationKoinTestBase() 
             assertTrue(presenter.isTakeOfferEnabled.value)
         }
 
+    /** A second tap rejected while the first take waits must not lose the handle that hiding cancels. */
+    @Test
+    fun `a take pending when a second tap is rejected is still cancelled on hide`() =
+        runTest {
+            val otherOffer = makeOffer(id = "other-offer", isMy = false)
+            val pendingCheck = CompletableDeferred<TakeOfferEligibility>()
+            val takeOfferCoordinator = mockk<TakeOfferCoordinator>(relaxed = true)
+            coEvery { takeOfferCoordinator.checkTakeOfferEligibility(any(), any()) } coAnswers { pendingCheck.await() }
+            every { takeOfferCoordinator.firstScreen() } returns NavRoute.TakeOfferReviewTrade
+
+            val presenter = buildPresenter(offers = listOf(otherOffer), takeOfferCoordinator = takeOfferCoordinator)
+            presenter.onOfferSelected(otherOffer)
+            advanceUntilIdle()
+            presenter.onOfferSelected(otherOffer)
+            advanceUntilIdle()
+
+            presenter.onViewHidden()
+            pendingCheck.complete(TakeOfferEligibility.Eligible)
+            advanceUntilIdle()
+
+            coVerify(exactly = 0) { takeOfferCoordinator.selectOfferToTake(any(), any()) }
+            verify(exactly = 0) { navigationManager.navigate(NavRoute.TakeOfferReviewTrade, any(), any()) }
+        }
+
     /** The list was marked with an older score: the tap decides on the current one. */
     @Test
     fun `tapping a marked offer the user can now cover starts the wizard`() =

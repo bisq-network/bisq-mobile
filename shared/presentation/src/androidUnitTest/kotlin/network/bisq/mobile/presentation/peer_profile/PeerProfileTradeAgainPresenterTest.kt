@@ -390,6 +390,30 @@ class PeerProfileTradeAgainPresenterTest : PresentationKoinTestBase() {
             assertTrue(presenter.isTakeOfferEnabled.value)
         }
 
+    /** A second tap rejected while the first take waits must not lose the handle that hiding cancels. */
+    @Test
+    fun `a take pending when a second tap is rejected is still cancelled on hide`() =
+        runTest {
+            every { tradesServiceFacade.openTradeItems } returns MutableStateFlow(listOf(openTradeWith(peer)))
+            stubOffers(peerOffer("o1"), peerOffer("o2"))
+            val pendingCheck = CompletableDeferred<TakeOfferEligibility>()
+            coEvery { takeOfferCoordinator.checkTakeOfferEligibility(any(), any()) } coAnswers { pendingCheck.await() }
+            every { takeOfferCoordinator.firstScreen() } returns NavRoute.TakeOfferReviewTrade
+
+            val presenter = startPresenter()
+            presenter.onAction(PeerProfileUiAction.OnPeerOfferClick("o1"))
+            advanceUntilIdle()
+            presenter.onAction(PeerProfileUiAction.OnPeerOfferClick("o2"))
+            advanceUntilIdle()
+
+            presenter.onViewHidden()
+            pendingCheck.complete(TakeOfferEligibility.Eligible)
+            advanceUntilIdle()
+
+            coVerify(exactly = 0) { takeOfferCoordinator.selectOfferToTake(any(), any()) }
+            verify(exactly = 0) { navigationManager.navigate(any(), any(), any()) }
+        }
+
     /** A slow pass over an older score must not overwrite the marks of a newer one. */
     @Test
     fun `a score arriving while the first marking is still pending wins over it`() =

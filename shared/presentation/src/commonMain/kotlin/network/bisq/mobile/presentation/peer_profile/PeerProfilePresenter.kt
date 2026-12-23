@@ -667,6 +667,7 @@ class PeerProfilePresenter(
                         limits = limits,
                     )
                 } catch (e: Exception) {
+                    if (e is CancellationException) throw e
                     // Per-offer degradation: an unanswerable check leaves the row takeable — the
                     // shared eligibility gate re-checks at tap time anyway.
                     false
@@ -708,41 +709,41 @@ class PeerProfilePresenter(
             log.w { "Tapped peer offer is no longer loaded; ignoring" }
             return
         }
-        pendingTakeJob =
-            guardedSuspendAction(_isTakeOfferEnabled, "onPeerOfferClick", reEnableGuardOnComplete = false) {
-                try {
-                    val myProfile = userProfileServiceFacade.selectedUserProfile.value
-                    checkNotNull(myProfile) { "No selected user profile" }
-                    when (val eligibility = takeOfferCoordinator.checkTakeOfferEligibility(offer, myProfile)) {
-                        is TakeOfferEligibility.Eligible -> {
-                            takeOfferCoordinator.selectOfferToTake(offer, myProfile.id)
-                            navigateTo(takeOfferCoordinator.firstScreen())
-                        }
-                        is TakeOfferEligibility.NotEnoughReputation -> {
-                            _uiState.update {
-                                it.copy(
-                                    notEnoughReputation =
-                                        NotEnoughReputationUiState(
-                                            headline = eligibility.headline,
-                                            message = eligibility.message,
-                                            isSellerAsTakerWarning = eligibility.isSellerAsTakerWarning,
-                                        ),
-                                )
-                            }
-                            _isTakeOfferEnabled.value = true
-                        }
-                        is TakeOfferEligibility.ReputationUnknown -> {
-                            showSnackbar(eligibility.message, type = SnackbarType.ERROR)
-                            _isTakeOfferEnabled.value = true
-                        }
+        // Only a started take replaces the handle: a rejected tap must not drop the one still pending.
+        guardedSuspendAction(_isTakeOfferEnabled, "onPeerOfferClick", reEnableGuardOnComplete = false) {
+            try {
+                val myProfile = userProfileServiceFacade.selectedUserProfile.value
+                checkNotNull(myProfile) { "No selected user profile" }
+                when (val eligibility = takeOfferCoordinator.checkTakeOfferEligibility(offer, myProfile)) {
+                    is TakeOfferEligibility.Eligible -> {
+                        takeOfferCoordinator.selectOfferToTake(offer, myProfile.id)
+                        navigateTo(takeOfferCoordinator.firstScreen())
                     }
-                } catch (e: Exception) {
-                    if (e is CancellationException) throw e
-                    log.e(e) { "Failed to start taking the peer's offer" }
-                    showSnackbar(takeOfferStartFailureMessage(e, offer.offerId), type = SnackbarType.ERROR)
-                    _isTakeOfferEnabled.value = true
+                    is TakeOfferEligibility.NotEnoughReputation -> {
+                        _uiState.update {
+                            it.copy(
+                                notEnoughReputation =
+                                    NotEnoughReputationUiState(
+                                        headline = eligibility.headline,
+                                        message = eligibility.message,
+                                        isSellerAsTakerWarning = eligibility.isSellerAsTakerWarning,
+                                    ),
+                            )
+                        }
+                        _isTakeOfferEnabled.value = true
+                    }
+                    is TakeOfferEligibility.ReputationUnknown -> {
+                        showSnackbar(eligibility.message, type = SnackbarType.ERROR)
+                        _isTakeOfferEnabled.value = true
+                    }
                 }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                log.e(e) { "Failed to start taking the peer's offer" }
+                showSnackbar(takeOfferStartFailureMessage(e, offer.offerId), type = SnackbarType.ERROR)
+                _isTakeOfferEnabled.value = true
             }
+        }?.let { pendingTakeJob = it }
     }
 
     private companion object {
