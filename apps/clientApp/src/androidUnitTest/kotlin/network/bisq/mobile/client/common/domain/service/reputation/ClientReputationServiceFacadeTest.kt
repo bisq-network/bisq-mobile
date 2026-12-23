@@ -7,12 +7,14 @@ import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import network.bisq.mobile.client.common.domain.websocket.api_proxy.WebSocketRestApiException
 import network.bisq.mobile.client.common.domain.websocket.messages.WebSocketEvent
@@ -215,6 +217,21 @@ class ClientReputationServiceFacadeTest : ClientKoinIntegrationTestBase() {
 
             assertEquals(ReputationScoreVO(totalScore = 120, fiveSystemScore = 4.2, ranking = 5), result.getOrNull())
             coVerify(exactly = 1) { apiGateway.getReputationScore("user-1") }
+        }
+
+    /**
+     * A slow node must not outlast the callers: Sell and take give up after 10 seconds, which would
+     * cancel the lookup before the snapshot fallback runs.
+     */
+    @Test
+    fun `getReputation falls back to the snapshot before the callers give up when the gateway hangs in debug`() =
+        runTest {
+            coEvery { apiGateway.getReputationScore("user-1") } coAnswers { awaitCancellation() }
+            val debugFacade = activatedWithSnapshot(isDebug = true, """{"user-1":{"totalScore":120,"fiveSystemScore":4.2,"ranking":5}}""")
+
+            val result = withTimeoutOrNull(9_000) { debugFacade.getReputation("user-1") }
+
+            assertEquals(ReputationScoreVO(totalScore = 120, fiveSystemScore = 4.2, ranking = 5), result?.getOrNull())
         }
 
     /** Absent from the snapshot answers as release does, so a loaded snapshot can resolve it to zero. */

@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import network.bisq.mobile.client.common.domain.websocket.subscription.collectPayloads
 import network.bisq.mobile.client.shared.BuildConfig
@@ -14,6 +15,7 @@ import network.bisq.mobile.domain.coroutines.DispatcherProvider
 import network.bisq.mobile.domain.utils.redactedSummary
 import network.bisq.mobile.domain.utils.resultCatching
 import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.time.Duration.Companion.seconds
 
 class ClientReputationServiceFacade(
     val apiGateway: ReputationApiGateway,
@@ -68,12 +70,16 @@ class ClientReputationServiceFacade(
         // scores of profiles which have real reputation. By calling the getReputationScore on the backend we will get the
         // devModeReputationScore in case the user has set that at the backend apps config and is in devMode.
         if (isDebug) {
-            // A failed call falls back to the snapshot, so debug answers as release does instead of
-            // leaving the score unknown for good: callers read only a cache miss as possibly zero.
-            apiGateway
-                .getReputationScore(userProfileId)
-                .onSuccess { return Result.success(it) }
-                .onFailure { log.w { "Reputation API lookup failed, using the snapshot: ${it.redactedSummary()}" } }
+            // A failed or slow call falls back to the snapshot, so debug answers as release does instead
+            // of leaving the score unknown for good: callers read only a cache miss as possibly zero.
+            // The bound sits below the callers' own deadline, which would otherwise cancel the lookup
+            // before the fallback runs.
+            val apiResult = withTimeoutOrNull(DEBUG_API_LOOKUP_TIMEOUT) { apiGateway.getReputationScore(userProfileId) }
+            when {
+                apiResult == null -> log.w { "Reputation API lookup timed out, using the snapshot" }
+                apiResult.isSuccess -> return apiResult
+                else -> log.w { "Reputation API lookup failed, using the snapshot: ${apiResult.exceptionOrNull()?.redactedSummary()}" }
+            }
         }
         return findInSnapshot(userProfileId)
     }
@@ -89,5 +95,9 @@ class ClientReputationServiceFacade(
             reputationByUserProfileId.value = payload
             _scoreByUserProfileId.value = payload.mapValues { (_, v) -> v.totalScore }
         }
+    }
+
+    private companion object {
+        val DEBUG_API_LOOKUP_TIMEOUT = 5.seconds
     }
 }
