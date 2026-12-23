@@ -32,7 +32,6 @@ import network.bisq.mobile.data.replicated.offer.price.spec.PriceSpecVOExtension
 import network.bisq.mobile.data.replicated.presentation.offerbook.OfferItemPresentationModel
 import network.bisq.mobile.data.replicated.user.profile.UserProfileVO
 import network.bisq.mobile.data.replicated.user.profile.UserProfileVOExtension.id
-import network.bisq.mobile.data.replicated.user.reputation.ReputationScoreVO
 import network.bisq.mobile.data.service.config.ConfigServiceFacade
 import network.bisq.mobile.data.service.market_price.MarketPriceServiceFacade
 import network.bisq.mobile.data.service.reputation.ReputationServiceFacade
@@ -47,6 +46,7 @@ import network.bisq.mobile.domain.utils.BisqEasyTradeAmountLimits
 import network.bisq.mobile.domain.utils.Logging
 import network.bisq.mobile.domain.utils.redactedSummary
 import network.bisq.mobile.i18n.i18n
+import network.bisq.mobile.presentation.common.reputation.awaitReputation
 import network.bisq.mobile.presentation.common.ui.navigation.NavRoute
 import network.bisq.mobile.presentation.common.ui.utils.BisqLinks
 import network.bisq.mobile.presentation.offer.MissingPriceQuoteException
@@ -152,8 +152,8 @@ class TakeOfferCoordinator(
      * For a buyer taking a range offer, the maximum the seller's reputation allows, like desktop: the
      * offer's maximum, limited to the seller's reputation-based maximum, but not below the offer's
      * minimum (the eligibility check already accepted that minimum with the rule's tolerance). The
-     * maker's node rejects a larger amount. A failed lookup counts as score 0, as in the eligibility
-     * check. Null for a seller as taker or a fixed amount; throws [MissingPriceQuoteException] without
+     * maker's node rejects a larger amount. A failed lookup counts as score 0, which limits the buyer
+     * to the offer's minimum. Null for a seller as taker or a fixed amount; throws [MissingPriceQuoteException] without
      * the market prices to compute it.
      */
     private suspend fun findSellersReputationLimit(value: OfferItemPresentationModel): SellersReputationLimit? {
@@ -162,7 +162,7 @@ class TakeOfferCoordinator(
         if (bisqEasyOffer.direction != DirectionEnum.SELL) return null
 
         val reputationResult = reputationServiceFacade.getReputation(bisqEasyOffer.makerNetworkId.pubKey.id)
-        // Same cancellation guard as checkTakeOfferEligibility
+        // The facades wrap failures in a Result: a cancelled round trip must not become "score 0"
         if (reputationResult.exceptionOrNull() is CancellationException) {
             currentCoroutineContext().ensureActive()
         }
@@ -225,8 +225,7 @@ class TakeOfferCoordinator(
                 outcomeFilter = TradeOutcomeFilter.COMPLETED,
             )
         // The facades wrap failures in a Result, so a cancelled round trip surfaces as a
-        // failure value — rethrow it instead of degrading cancellation to a logged miss
-        // (same guard as checkTakeOfferEligibility).
+        // failure value — rethrow it instead of degrading cancellation to a logged miss.
         if (result.exceptionOrNull() is CancellationException) {
             currentCoroutineContext().ensureActive()
         }
@@ -406,9 +405,9 @@ class TakeOfferCoordinator(
      * - SELL offer → the maker sells, the MAKER's score is checked, with the rule's tolerance.
      * - BUY offer → the taker (this user) would sell, so [userProfile]'s own score is checked, without it.
      *
-     * A failed lookup counts as score 0 (strict policy; the "not cached yet" allowance is
-     * deliberately disabled). Does not touch [takeOfferModel] — safe to call before
-     * [selectOfferToTake].
+     * Waits briefly for a score that is not loaded yet. One still unknown after that refuses the
+     * take as [TakeOfferEligibility.ReputationUnknown], never as missing reputation, and never lets
+     * the take through. Does not touch [takeOfferModel] — safe to call before [selectOfferToTake].
      */
     suspend fun checkTakeOfferEligibility(
         item: OfferItemPresentationModel,
@@ -456,24 +455,16 @@ class TakeOfferCoordinator(
                     userProfile.id // I am seller (taker selling to maker who wants to buy)
                 }
 
-            val reputationResult: Result<ReputationScoreVO> = reputationServiceFacade.getReputation(userProfileId)
-
-            // The facades wrap failures in a Result, so a cancelled round trip surfaces as a
-            // failure value — rethrow it instead of degrading cancellation to "score 0"
-            // (same guard as OfferbookPresenter.getMyReputation / BisqEasyTradeAmountLimits).
-            if (reputationResult.exceptionOrNull() is CancellationException) {
-                currentCoroutineContext().ensureActive()
-            }
-
-            val sellersScore: Long = reputationResult.getOrNull()?.totalScore ?: 0
-            val isReputationNotCached = reputationResult.exceptionOrNull()?.message?.contains("not cached yet") == true
-
-            reputationResult.exceptionOrNull()?.let { exception ->
-                log.w("Exception at reputationServiceFacade.getReputation", exception)
-                if (isReputationNotCached) {
-                    log.i { "Reputation not cached yet for the checked seller, allowing offer to be taken" }
-                }
-            }
+            val sellersReputation =
+                reputationServiceFacade.awaitReputation(userProfileId)
+                    ?: return@withContext TakeOfferEligibility.ReputationUnknown(
+                        if (bisqEasyOffer.direction == DirectionEnum.SELL) {
+                            "mobile.reputation.notLoaded.seller".i18n()
+                        } else {
+                            "mobile.reputation.notLoaded.mine".i18n()
+                        },
+                    )
+            val sellersScore: Long = sellersReputation.totalScore
 
             val isAmountRangeOffer = bisqEasyOffer.amountSpec is RangeAmountSpecVO
 

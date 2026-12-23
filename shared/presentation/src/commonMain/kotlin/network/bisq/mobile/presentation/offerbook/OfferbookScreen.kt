@@ -78,6 +78,7 @@ fun OfferbookScreen(onlyMyOffers: Boolean = false) {
     val filterUiState by presenter.filterUiState.collectAsState()
     val contactTags by presenter.contactTags.collectAsState()
     val offendingOfferIds by presenter.offendingOfferIds.collectAsState()
+    val reputationGatedOfferIds by presenter.reputationGatedOfferIds.collectAsState()
 
     OfferbookContent(
         sortedFilteredOffers = sortedFilteredOffers,
@@ -117,6 +118,7 @@ fun OfferbookScreen(onlyMyOffers: Boolean = false) {
         onTradeRestrictingAlertAction = presenter::onTradeRestrictingAlertAction,
         onPeerProfileClick = presenter::onPeerProfileClick,
         offendingOfferIds = offendingOfferIds,
+        reputationGatedOfferIds = reputationGatedOfferIds,
     )
 }
 
@@ -159,6 +161,7 @@ internal fun OfferbookContent(
     onTradeRestrictingAlertAction: (AlertNotificationUiAction) -> Unit,
     onPeerProfileClick: (String) -> Unit,
     offendingOfferIds: Set<String>,
+    reputationGatedOfferIds: Set<String> = emptySet(),
 ) {
     val isOfferSelectionEnabled = isDeleteOfferEnabled && isTakeOfferEnabled
 
@@ -265,6 +268,7 @@ internal fun OfferbookContent(
                         enabled = isOfferSelectionEnabled,
                         onPeerProfileClick = onPeerProfileClick,
                         isBelowOwnReputation = item.offerId in offendingOfferIds,
+                        isInvalidDueToReputation = item.offerId in reputationGatedOfferIds,
                     )
                 }
             }

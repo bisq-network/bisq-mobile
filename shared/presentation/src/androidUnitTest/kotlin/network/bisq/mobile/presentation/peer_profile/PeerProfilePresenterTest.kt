@@ -285,7 +285,7 @@ class PeerProfilePresenterTest : PresentationKoinTestBase() {
             // A peer with no reputation yet is exactly the peer a user most wants to inspect, so the
             // screen must still render. A non-empty score map proves the snapshot arrived and this
             // peer simply is not in it.
-            coEvery { reputationServiceFacade.getReputation(PEER_ID) } returns Result.failure(RuntimeException("no score"))
+            coEvery { reputationServiceFacade.getReputation(PEER_ID) } returns Result.failure(NoSuchElementException("no score"))
             reputationScores.value = mapOf("someone-else" to 500L)
 
             presenter.initialize(PEER_ID)
@@ -305,7 +305,7 @@ class PeerProfilePresenterTest : PresentationKoinTestBase() {
             // The same failure as above, but with nothing loaded at all. Reporting "0 pts" here would
             // contradict the offerbook card the user tapped through, which may show 4.5 stars for
             // this very peer.
-            coEvery { reputationServiceFacade.getReputation(PEER_ID) } returns Result.failure(RuntimeException("no score"))
+            coEvery { reputationServiceFacade.getReputation(PEER_ID) } returns Result.failure(NoSuchElementException("no score"))
             reputationScores.value = emptyMap()
 
             presenter.initialize(PEER_ID)
@@ -342,7 +342,7 @@ class PeerProfilePresenterTest : PresentationKoinTestBase() {
             // The client facade answers getReputation from a cache the REPUTATION subscription fills
             // asynchronously, so a screen opened before the first payload resolves to "unknown". It
             // must not stay that way once the payload lands.
-            coEvery { reputationServiceFacade.getReputation(PEER_ID) } returns Result.failure(RuntimeException("not cached yet"))
+            coEvery { reputationServiceFacade.getReputation(PEER_ID) } returns Result.failure(NoSuchElementException("not cached yet"))
 
             presenter.initialize(PEER_ID)
             advanceUntilIdle()

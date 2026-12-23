@@ -1,17 +1,22 @@
 package network.bisq.mobile.client.common.domain.service.reputation
 
+import io.ktor.http.HttpStatusCode
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
+import network.bisq.mobile.client.common.domain.websocket.api_proxy.WebSocketRestApiException
 import network.bisq.mobile.client.common.domain.websocket.messages.WebSocketEvent
 import network.bisq.mobile.client.common.domain.websocket.subscription.ModificationType
 import network.bisq.mobile.client.common.domain.websocket.subscription.Topic
@@ -187,15 +192,58 @@ class ClientReputationServiceFacadeTest : ClientKoinIntegrationTestBase() {
             coVerify(exactly = 1) { apiGateway.getReputationScore("user-1") }
         }
 
+    /** The API's dev-mode score is what debug asks for, so it wins over the snapshot when it answers. */
     @Test
-    fun `getReputation returns gateway failure when isDebug`() =
+    fun `getReputation prefers the gateway score over the snapshot when isDebug`() =
         runTest {
-            coEvery { apiGateway.getReputationScore("user-1") } returns Result.failure(Exception("not found"))
+            val apiScore = ReputationScoreVO(totalScore = 42, fiveSystemScore = 3.5, ranking = 2)
+            coEvery { apiGateway.getReputationScore("user-1") } returns Result.success(apiScore)
+            val debugFacade = activatedWithSnapshot(isDebug = true, """{"user-1":{"totalScore":120,"fiveSystemScore":4.2,"ranking":5}}""")
 
-            val result = createFacade(isDebug = true).getReputation("user-1")
+            val result = debugFacade.getReputation("user-1")
 
-            assertTrue(result.isFailure)
+            assertEquals(apiScore, result.getOrNull())
+        }
+
+    /** A failing API must not leave debug builds stuck on unknown: they answer as a release build does. */
+    @Test
+    fun `getReputation falls back to the snapshot score when the gateway fails and isDebug`() =
+        runTest {
+            coEvery { apiGateway.getReputationScore("user-1") } returns
+                Result.failure(WebSocketRestApiException(HttpStatusCode.NotFound, "not found"))
+            val debugFacade = activatedWithSnapshot(isDebug = true, """{"user-1":{"totalScore":120,"fiveSystemScore":4.2,"ranking":5}}""")
+
+            val result = debugFacade.getReputation("user-1")
+
+            assertEquals(ReputationScoreVO(totalScore = 120, fiveSystemScore = 4.2, ranking = 5), result.getOrNull())
             coVerify(exactly = 1) { apiGateway.getReputationScore("user-1") }
+        }
+
+    /**
+     * A slow node must not outlast the callers: Sell and take give up after 10 seconds, which would
+     * cancel the lookup before the snapshot fallback runs.
+     */
+    @Test
+    fun `getReputation falls back to the snapshot before the callers give up when the gateway hangs in debug`() =
+        runTest {
+            coEvery { apiGateway.getReputationScore("user-1") } coAnswers { awaitCancellation() }
+            val debugFacade = activatedWithSnapshot(isDebug = true, """{"user-1":{"totalScore":120,"fiveSystemScore":4.2,"ranking":5}}""")
+
+            val result = withTimeoutOrNull(9_000) { debugFacade.getReputation("user-1") }
+
+            assertEquals(ReputationScoreVO(totalScore = 120, fiveSystemScore = 4.2, ranking = 5), result?.getOrNull())
+        }
+
+    /** Absent from the snapshot answers as release does, so a loaded snapshot can resolve it to zero. */
+    @Test
+    fun `getReputation reports not found when the gateway fails in debug and the snapshot lacks the profile`() =
+        runTest {
+            coEvery { apiGateway.getReputationScore("user-1") } returns Result.failure(RuntimeException("timeout"))
+            val debugFacade = activatedWithSnapshot(isDebug = true, """{"someone-else":{"totalScore":120,"fiveSystemScore":4.2,"ranking":5}}""")
+
+            val result = debugFacade.getReputation("user-1")
+
+            assertTrue(result.exceptionOrNull() is NoSuchElementException)
         }
 
     @Test
@@ -250,6 +298,20 @@ class ClientReputationServiceFacadeTest : ClientKoinIntegrationTestBase() {
 
             assertTrue(result.isFailure)
         }
+
+    private suspend fun TestScope.activatedWithSnapshot(
+        isDebug: Boolean,
+        payload: String,
+    ): ClientReputationServiceFacade {
+        val observer = WebSocketEventObserver()
+        coEvery { apiGateway.subscribeUserReputation() } returns observer
+        val activated = createFacade(isDebug)
+        activated.activate()
+        advanceUntilIdle()
+        observer.setEvent(reputationEvent(payload))
+        advanceUntilIdle()
+        return activated
+    }
 
     private fun reputationEvent(payload: String) =
         WebSocketEvent(

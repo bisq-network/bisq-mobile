@@ -1,10 +1,5 @@
 package network.bisq.mobile.domain.utils
 
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import network.bisq.mobile.data.replicated.common.currency.MarketVO
 import network.bisq.mobile.data.replicated.common.currency.MarketVOFactory
 import network.bisq.mobile.data.replicated.common.monetary.CoinVO
@@ -25,15 +20,11 @@ import network.bisq.mobile.data.replicated.offer.bisq_easy.BisqEasyOfferVOExtens
 import network.bisq.mobile.data.replicated.presentation.offerbook.OfferItemPresentationModel
 import network.bisq.mobile.data.replicated.user.reputation.ReputationScoreVO
 import network.bisq.mobile.data.service.market_price.MarketPriceServiceFacade
-import network.bisq.mobile.data.service.reputation.ReputationServiceFacade
 import kotlin.math.floor
 import kotlin.math.pow
 import kotlin.math.roundToLong
 
 object BisqEasyTradeAmountLimits {
-    private val invalidBuyOffers: MutableSet<String> = mutableSetOf()
-    private val invalidBuyOffersMutex = Mutex()
-
     fun getMinAmountValue(
         marketPriceServiceFacade: MarketPriceServiceFacade,
         quoteCurrencyCode: String,
@@ -76,67 +67,33 @@ object BisqEasyTradeAmountLimits {
                 marketPriceItem?.priceQuote?.toQuoteSideMonetary(defaultMinBtcTradeAmount)
             }
 
-    suspend fun isBuyOfferInvalid(
+    /**
+     * Whether this user, as the seller, cannot cover the BUY offer's minimum or fixed amount.
+     *
+     * [myReputation] is null when the score is not known yet, which is not the same as zero: the
+     * offer is then not marked, so a slow score never shows as missing reputation. Taking the offer
+     * checks the score again, so an unmarked offer cannot be taken without enough reputation.
+     */
+    fun isBuyOfferInvalid(
         item: OfferItemPresentationModel,
-        useCache: Boolean = true,
         marketPriceServiceFacade: MarketPriceServiceFacade,
-        reputationServiceFacade: ReputationServiceFacade,
-        userProfileId: String,
+        myReputation: ReputationScoreVO?,
         limits: TradeAmountLimitsVO,
-        // The score is MINE (as prospective seller) for every BUY offer in a list, so callers
-        // iterating many offers should fetch it once and pass it here — on the client a
-        // getReputation call can be a full websocket round trip (debug builds bypass the local
-        // cache), and fetching per offer serializes N network calls before a list can render.
-        preFetchedReputation: Result<ReputationScoreVO>? = null,
     ): Boolean {
         val bisqEasyOffer = item.bisqEasyOffer
         require(bisqEasyOffer.direction == DirectionEnum.BUY)
+        if (myReputation == null) return false
 
-        val offerId = bisqEasyOffer.id
-        if (useCache && isInvalidBuyOffer(offerId)) {
-            return true
-        }
-
-        val logger = getLogger("BisqEasyTradeAmountLimits")
-
-        // Safely get required reputation score, return false if null
         val requiredReputationScoreForMinOrFixed =
             findRequiredReputationScoreForMinOrFixedAmount(
                 marketPriceServiceFacade,
                 bisqEasyOffer,
                 limits,
             ) ?: run {
-                logger.e { "requiredReputationScoreForMinAmount is null" }
+                getLogger("BisqEasyTradeAmountLimits").e { "requiredReputationScoreForMinAmount is null" }
                 return false
             }
-
-        // Safely get seller's reputation score with proper error handling.
-        // A genuinely cancelled caller (e.g. a superseded mapLatest pipeline run) must propagate its
-        // cancellation - treating it as "no reputation" would log noise and wrongly cache valid offers
-        // as invalid below. ensureActive() gates the rethrow so a CancellationException that does NOT
-        // stem from our own cancellation (e.g. a request timeout) still falls through to the plain
-        // failure handling.
-        val reputationResult =
-            preFetchedReputation
-                ?: runCatching { reputationServiceFacade.getReputation(userProfileId) }
-                    .getOrElse { Result.failure(it) }
-        if (reputationResult.exceptionOrNull() is CancellationException) {
-            currentCoroutineContext().ensureActive()
-        }
-        val myScore: Long =
-            reputationResult.fold(
-                onSuccess = { it.totalScore },
-                onFailure = { exception ->
-                    logger.d("Exception at reputationServiceFacade.getReputation", exception)
-                    0L // Default to zero score on failure
-                },
-            )
-
-        val isInvalid = myScore < requiredReputationScoreForMinOrFixed
-        if (isInvalid) {
-            addInvalidBuyOffer(offerId) // We also add it if cache is false
-        }
-        return isInvalid
+        return myReputation.totalScore < requiredReputationScoreForMinOrFixed
     }
 
     fun findRequiredReputationScoreForMaxOrFixedAmount(
@@ -310,16 +267,5 @@ object BisqEasyTradeAmountLimits {
         when (this) {
             is FiatVO -> copy(value = newValue)
             is CoinVO -> copy(value = newValue)
-        }
-
-    suspend fun addInvalidBuyOffer(id: String) {
-        invalidBuyOffersMutex.withLock {
-            invalidBuyOffers.add(id)
-        }
-    }
-
-    suspend fun isInvalidBuyOffer(id: String): Boolean =
-        invalidBuyOffersMutex.withLock {
-            id in invalidBuyOffers
         }
 }

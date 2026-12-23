@@ -4,17 +4,19 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
@@ -54,6 +56,7 @@ import network.bisq.mobile.domain.service.offers.OffersBelowReputationService
 import network.bisq.mobile.domain.utils.BisqEasyTradeAmountLimits
 import network.bisq.mobile.i18n.I18nSupport
 import network.bisq.mobile.i18n.i18n
+import network.bisq.mobile.presentation.common.reputation.resolveReputation
 import network.bisq.mobile.presentation.common.ui.alert.AlertNotificationUiAction
 import network.bisq.mobile.presentation.common.ui.alert.AlertNotificationUiState
 import network.bisq.mobile.presentation.common.ui.alert.toAlertNotificationUiState
@@ -100,6 +103,15 @@ open class OfferbookPresenter(
 
     private val _sortedFilteredOffers = MutableStateFlow<List<OfferItemPresentationModel>>(emptyList())
     val sortedFilteredOffers: StateFlow<List<OfferItemPresentationModel>> = _sortedFilteredOffers.asStateFlow()
+
+    // BUY offers my score cannot cover. Published apart from the list: the mark is set on the same
+    // offer objects, and a list equal to the previous one would not reach the screen again.
+    private val _reputationGatedOfferIds = MutableStateFlow<Set<String>>(emptySet())
+    val reputationGatedOfferIds: StateFlow<Set<String>> = _reputationGatedOfferIds.asStateFlow()
+
+    // A take still waiting on the eligibility check; cancelled on hide so a late verdict cannot
+    // open the wizard over whatever screen the user moved to.
+    private var pendingTakeJob: Job? = null
 
     private val _contactTags = MutableStateFlow<Map<String, String>>(emptyMap())
     val contactTags: StateFlow<Map<String, String>> = _contactTags.asStateFlow()
@@ -209,6 +221,18 @@ open class OfferbookPresenter(
     }
 
     /**
+     * The take's eligibility check can wait for the score, and this scope outlives the screen on
+     * the back stack. Without the cancel, a verdict arriving after the user left (e.g. through a
+     * trade notification) would open the take wizard on top of that screen, and a second tap after
+     * coming back — the guard re-arms on reveal — would start a second take alongside it.
+     */
+    override fun onViewHidden() {
+        super.onViewHidden()
+        pendingTakeJob?.cancel()
+        pendingTakeJob = null
+    }
+
+    /**
      * Resets that must run every time the screen becomes visible, not just on first attach.
      * [takeOffer]/[createOffer] deliberately leave their guards disabled after navigating into their
      * wizards ([guardedSuspendAction] with `reEnableGuardOnComplete = false`); re-enabling them on
@@ -278,6 +302,8 @@ open class OfferbookPresenter(
                 selectedPaymentMethodIds,
                 selectedSettlementMethodIds,
                 onlyMyOffers,
+                // Only a trigger: re-marks the BUY offers when my score arrives or changes
+                mySnapshotEntryChanges(),
             ) { values: Array<Any?> ->
                 @Suppress("UNCHECKED_CAST")
                 OfferbookPresenterInputs(
@@ -379,7 +405,7 @@ open class OfferbookPresenter(
                     } else {
                         null
                     }
-                val processed = filtered.map { offer -> processOffer(offer, selectedProfile, myReputation) }
+                val processed = filtered.map { offer -> processOffer(offer, myReputation) }
                 val sorted =
                     processed.sortedWith(compareByDescending<OfferItemPresentationModel> { it.bisqEasyOffer.date }.thenBy { it.bisqEasyOffer.id })
                 sorted to oppositeDirectionCount
@@ -388,6 +414,8 @@ open class OfferbookPresenter(
                     if (result != null) {
                         val (sorted, oppositeCount) = result
                         _sortedFilteredOffers.value = sorted
+                        _reputationGatedOfferIds.value =
+                            sorted.filter { it.isInvalidDueToReputation }.mapTo(mutableSetOf()) { it.offerId }
                         _oppositeDirectionOffersCount.value = oppositeCount
                         log.d { "OfferbookPresenter final result - ${sorted.size} offers displayed for market (other direction: $oppositeCount)" }
                     }
@@ -510,11 +538,35 @@ open class OfferbookPresenter(
         }
     }
 
-    // Successful scores are memoized per profile for the presenter's lifetime: the score feeds a
-    // coarse eligibility flag only, and re-fetching on every filter/direction change made each tab
-    // toggle pay a network round trip on client debug builds. Failures (e.g. "not cached yet" on a
-    // cold backend) are deliberately not memoized so the next pipeline run can recover.
-    private val myReputationByProfileId = mutableMapOf<String, Result<ReputationScoreVO>>()
+    // Known scores are memoized per profile: the score feeds a coarse eligibility flag only, and
+    // re-fetching on every filter/direction change made each tab toggle pay a network round trip on
+    // client debug builds. A memoized score holds only while the profile's snapshot entry it was
+    // looked up with is unchanged, so a score that grows is picked up. An unknown score (nothing
+    // loaded yet on a cold backend) is deliberately not memoized so the next pipeline run can recover.
+    private val myReputationByProfileId = mutableMapOf<String, MemoizedReputation>()
+
+    private data class MemoizedReputation(
+        val reputation: ReputationScoreVO,
+        val snapshotEntry: ReputationSnapshotEntry,
+    )
+
+    /** This profile's score in the snapshot, and whether any snapshot has arrived. */
+    private data class ReputationSnapshotEntry(
+        val score: Long?,
+        val hasSnapshot: Boolean,
+    )
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun mySnapshotEntryChanges(): Flow<ReputationSnapshotEntry?> =
+        userProfileServiceFacade.selectedUserProfile
+            .flatMapLatest { profile ->
+                reputationServiceFacade.scoreByUserProfileId.map { profile?.let { snapshotEntryOf(it.id) } }
+            }.distinctUntilChanged()
+
+    private fun snapshotEntryOf(profileId: String): ReputationSnapshotEntry {
+        val scores = reputationServiceFacade.scoreByUserProfileId.value
+        return ReputationSnapshotEntry(scores[profileId], scores.isNotEmpty())
+    }
 
     // Warm the memoized score before the user reaches a tab that needs it: the first pipeline run
     // over BUY-direction offers otherwise pays the fetch (a websocket round trip on the client)
@@ -561,32 +613,31 @@ open class OfferbookPresenter(
     // then hits the cache, paying no more latency than its own fetch would have cost.
     private val myReputationMutex = Mutex()
 
-    private suspend fun getMyReputation(profileId: String): Result<ReputationScoreVO> =
+    /**
+     * Null while the score is not known yet. A failed lookup must never kill the filtering pipeline
+     * (it runs inside the mapLatest collector, and an escaped exception stops offer display for the
+     * rest of the session); [resolveReputation] turns it into "unknown" and lets only a genuine
+     * cancellation of this pipeline run (mapLatest supersession) propagate.
+     */
+    private suspend fun getMyReputation(profileId: String): ReputationScoreVO? =
         myReputationMutex.withLock {
-            myReputationByProfileId[profileId]?.let { return@withLock it }
-            // A throwing lookup must NEVER kill the filtering pipeline (it runs inside the mapLatest
-            // collector — an escaped exception stops offer display for the rest of the session). A
-            // failure degrades to "score unknown" downstream, while a genuine cancellation of this
-            // pipeline run (mapLatest supersession) must still propagate: ensureActive() gates the
-            // rethrow, mirroring BisqEasyTradeAmountLimits#isBuyOfferInvalid.
-            val result =
-                runCatching { reputationServiceFacade.getReputation(profileId) }
-                    .getOrElse { Result.failure(it) }
-            if (result.exceptionOrNull() is CancellationException) {
-                currentCoroutineContext().ensureActive()
-            }
-            if (result.isSuccess) {
-                myReputationByProfileId[profileId] = result
+            // Read before the lookup: a snapshot landing during it then invalidates the result
+            val snapshotEntry = snapshotEntryOf(profileId)
+            myReputationByProfileId[profileId]
+                ?.takeIf { it.snapshotEntry == snapshotEntry }
+                ?.let { return@withLock it.reputation }
+            val reputation = reputationServiceFacade.resolveReputation(profileId)
+            if (reputation != null) {
+                myReputationByProfileId[profileId] = MemoizedReputation(reputation, snapshotEntry)
             } else {
-                log.w("Fetching my reputation failed; offers stay takeable per the not-cached policy", result.exceptionOrNull())
+                log.w { "My reputation is not known yet; buy offers are not marked until it is" }
             }
-            result
+            reputation
         }
 
-    private suspend fun processOffer(
+    private fun processOffer(
         item: OfferItemPresentationModel,
-        userProfile: UserProfileVO,
-        myReputation: Result<ReputationScoreVO>?,
+        myReputation: ReputationScoreVO?,
     ): OfferItemPresentationModel {
         val offer = item.bisqEasyOffer
 
@@ -619,12 +670,9 @@ open class OfferbookPresenter(
             if (offer.direction == DirectionEnum.BUY) {
                 BisqEasyTradeAmountLimits.isBuyOfferInvalid(
                     item = item,
-                    useCache = true,
                     marketPriceServiceFacade = marketPriceServiceFacade,
-                    reputationServiceFacade = reputationServiceFacade,
-                    userProfileId = userProfile.id,
+                    myReputation = myReputation,
                     limits = configServiceFacade.tradeAmountLimits.value,
-                    preFetchedReputation = myReputation,
                 )
             } else {
                 false
@@ -644,9 +692,9 @@ open class OfferbookPresenter(
         selectedOffer = item
         if (item.isMyOffer) {
             _showDeleteConfirmation.value = true
-        } else if (item.isInvalidDueToReputation) {
-            showReputationRequirementInfo(item)
         } else {
+            // Also for an offer marked as short of reputation: the mark may be older than the
+            // score, so the guarded take re-checks it and shows the dialog when it still applies.
             takeOffer()
         }
     }
@@ -728,6 +776,7 @@ open class OfferbookPresenter(
             log.w { "takeOffer called with no selected offer; ignoring" }
             return
         }
+        // Only a started take replaces the handle: a rejected tap must not drop the one still pending.
         guardedSuspendAction(
             _isTakeOfferEnabled,
             "takeOffer",
@@ -746,6 +795,10 @@ open class OfferbookPresenter(
                         is TakeOfferEligibility.NotEnoughReputation -> {
                             applyNotEnoughReputation(eligibility)
                             _showNotEnoughReputationDialog.value = true
+                            _isTakeOfferEnabled.value = true
+                        }
+                        is TakeOfferEligibility.ReputationUnknown -> {
+                            showSnackbar(eligibility.message, type = SnackbarType.ERROR)
                             _isTakeOfferEnabled.value = true
                         }
                     }
@@ -770,7 +823,7 @@ open class OfferbookPresenter(
                 deselectOffer()
                 _isTakeOfferEnabled.value = true
             }
-        }
+        }?.let { pendingTakeJob = it }
     }
 
     private fun applyNotEnoughReputation(result: TakeOfferEligibility.NotEnoughReputation) {
@@ -921,24 +974,6 @@ open class OfferbookPresenter(
         }
     }
 
-    fun showReputationRequirementInfo(item: OfferItemPresentationModel) {
-        presenterScope.launch {
-            try {
-                val selectedProfile =
-                    selectedUserProfile.value
-                        ?: throw IllegalStateException("selectedUserProfile is null")
-                // Set up the dialog content
-                setupReputationDialogContent(item, selectedProfile)
-
-                // Show the dialog
-                _showNotEnoughReputationDialog.value = true
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                log.e("showReputationRequirementInfo call failed", e)
-            }
-        }
-    }
-
     fun onDismissNotEnoughReputationDialog() {
         _showNotEnoughReputationDialog.value = false
     }
@@ -955,16 +990,6 @@ open class OfferbookPresenter(
     fun onOpenReputationWiki() {
         _showNotEnoughReputationDialog.value = false
         navigateToUrl(BisqLinks.BUILD_REPUTATION_WIKI_URL)
-    }
-
-    private suspend fun setupReputationDialogContent(
-        item: OfferItemPresentationModel,
-        userProfile: UserProfileVO,
-    ) {
-        val eligibility = takeOfferCoordinator.checkTakeOfferEligibility(item, userProfile)
-        if (eligibility is TakeOfferEligibility.NotEnoughReputation) {
-            applyNotEnoughReputation(eligibility)
-        }
     }
 
     fun onTradeRestrictingAlertAction(action: AlertNotificationUiAction) {

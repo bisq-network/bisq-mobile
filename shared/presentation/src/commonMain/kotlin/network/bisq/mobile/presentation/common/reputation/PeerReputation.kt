@@ -1,12 +1,19 @@
 package network.bisq.mobile.presentation.common.reputation
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withTimeoutOrNull
 import network.bisq.mobile.data.replicated.user.reputation.ReputationScoreVO
 import network.bisq.mobile.data.service.reputation.ReputationServiceFacade
 import network.bisq.mobile.domain.utils.Logging
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * The one reading of a peer's reputation that `PeerProfilePresenter` and `PrivateChatPresenter`
@@ -23,12 +30,16 @@ private val ZERO_REPUTATION = ReputationScoreVO(totalScore = 0L, fiveSystemScore
  * The two failure shapes are not interchangeable. The client facade returns `Result.failure` for
  * an unknown peer in release builds, while in debug it calls the API and can throw instead.
  *
- * A *completed* failure is ambiguous but recoverable: `ClientReputationServiceFacade.getReputation`
- * reads a local snapshot filled asynchronously by `subscribeUserReputation()`, so "absent" means
- * either the peer has no reputation or nothing has loaded yet.
+ * A completed "not found" ([NoSuchElementException]) is ambiguous but recoverable:
+ * `ClientReputationServiceFacade.getReputation` reads a local snapshot filled asynchronously by
+ * `subscribeUserReputation()`, so "absent" means either the peer has no reputation or nothing has
+ * loaded yet.
  * [ReputationServiceFacade.scoreByUserProfileId] separates the two — it starts empty and is only
- * ever replaced wholesale by a payload, so a non-empty map proves a snapshot arrived and this
- * peer is genuinely unscored.
+ * ever replaced wholesale by a payload, so a non-empty map without this peer proves a snapshot
+ * arrived and the peer is genuinely unscored. If the map does hold the peer, the snapshot landed
+ * right after the lookup and the score stays unknown. Any other completed failure stays unknown too:
+ * it reached no verdict. A debug build asks the API first, for dev-mode scores the snapshot never
+ * holds, and answers from the snapshot when that call fails, so it too reports a cache miss.
  *
  * A *thrown* lookup carries no such information: the call never reached a verdict, so the
  * snapshot says nothing about this peer and the result stays unknown. Feeding it through the
@@ -47,13 +58,19 @@ internal suspend fun ReputationServiceFacade.resolveReputation(profileId: String
         try {
             getReputation(profileId)
         } catch (e: CancellationException) {
-            throw e
+            // Only the caller's own cancellation propagates: one that ended just the lookup, such
+            // as a request timeout, leaves the score unknown like any other failed lookup.
+            currentCoroutineContext().ensureActive()
+            PeerReputation.log.w(e) { "Reputation lookup for peer was cancelled" }
+            return null
         } catch (e: Exception) {
             PeerReputation.log.w(e) { "Failed to load reputation for peer" }
             return null
         }
     result.getOrNull()?.let { return it }
-    return if (scoreByUserProfileId.value.isNotEmpty()) ZERO_REPUTATION else null
+    if (result.exceptionOrNull() !is NoSuchElementException) return null
+    val scores = scoreByUserProfileId.value
+    return if (scores.isNotEmpty() && profileId !in scores) ZERO_REPUTATION else null
 }
 
 /**
@@ -80,3 +97,18 @@ internal fun ReputationServiceFacade.observeReputation(profileId: String): Flow<
         .map { scores -> scores[profileId] to scores.isNotEmpty() }
         .distinctUntilChanged()
         .map { resolveReputation(profileId) }
+
+/**
+ * For an action that must decide on the score once, such as gating a tap: waits for the first known
+ * verdict instead of treating "not loaded yet" as "no reputation". Returns null when it is still
+ * unknown after [timeout], which callers must not present as a zero score. A score that is already
+ * known is returned without waiting for the snapshot; [timeout] bounds the first lookup too, which
+ * is a network call on a debug build.
+ */
+internal suspend fun ReputationServiceFacade.awaitReputation(
+    profileId: String,
+    timeout: Duration = 10.seconds,
+): ReputationScoreVO? =
+    withTimeoutOrNull(timeout) {
+        resolveReputation(profileId) ?: observeReputation(profileId).filterNotNull().first()
+    }

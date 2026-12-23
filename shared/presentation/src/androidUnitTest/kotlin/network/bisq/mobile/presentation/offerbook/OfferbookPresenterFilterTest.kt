@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
+import network.bisq.mobile.data.model.market.MarketPriceItem
 import network.bisq.mobile.data.model.offerbook.MarketListItem
 import network.bisq.mobile.data.model.offerbook.OfferbookFilterConfig
 import network.bisq.mobile.data.model.offerbook.OfferbookFilterConfigs
@@ -44,6 +45,7 @@ import network.bisq.mobile.presentation.common.test_utils.FakeConfigServiceFacad
 import network.bisq.mobile.presentation.common.test_utils.MainPresenterTestFactory
 import network.bisq.mobile.presentation.common.test_utils.TestApplicationLifecycleService
 import network.bisq.mobile.presentation.common.test_utils.testOffersBelowReputationService
+import network.bisq.mobile.presentation.common.test_utils.testReputationServiceFacade
 import network.bisq.mobile.presentation.offer.create_offer.CreateOfferCoordinator
 import network.bisq.mobile.presentation.offer.take_offer.TakeOfferCoordinator
 import network.bisq.mobile.test.presentation.coroutines.PlatformPresentationKoinTestBase
@@ -122,7 +124,8 @@ class OfferbookPresenterFilterTest : PlatformPresentationKoinTestBase() {
 
     private fun buildPresenterWithOffers(
         allOffers: List<OfferItemPresentationModel>,
-        reputationService: ReputationServiceFacade = mockk(relaxed = true),
+        reputationService: ReputationServiceFacade = testReputationServiceFacade(),
+        pricedMarkets: Boolean = false,
     ): OfferbookPresenter {
         // --- Mocks and fakes for MainPresenter ---
         val mainPresenter =
@@ -152,12 +155,12 @@ class OfferbookPresenterFilterTest : PlatformPresentationKoinTestBase() {
         coEvery { offerUserProfileService.isUserIgnored(any()) } returns false
         coEvery { offerUserProfileService.getUserProfileIcon(any(), any()) } returns mockk(relaxed = true)
         coEvery { offerUserProfileService.getUserProfileIcon(any()) } returns mockk(relaxed = true)
-        // Market price and reputation services (not exercised in these SELL-offer tests)
+        // Market price and reputation services (prices only where a test compares reputation)
         val marketPriceServiceFacade =
             object : MarketPriceServiceFacade(mockk(relaxed = true)) {
-                override fun findMarketPriceItem(marketVO: MarketVO) = null
+                override fun findMarketPriceItem(marketVO: MarketVO) = if (pricedMarkets) priceItem(marketVO) else null
 
-                override fun findUSDMarketPriceItem() = null
+                override fun findUSDMarketPriceItem() = if (pricedMarkets) priceItem(marketFlow.value.market) else null
 
                 override fun refreshSelectedFormattedMarketPrice() {}
 
@@ -188,6 +191,8 @@ class OfferbookPresenterFilterTest : PlatformPresentationKoinTestBase() {
         presenter.onViewAttached()
         return presenter
     }
+
+    private fun priceItem(market: MarketVO) = MarketPriceItem(market, with(PriceQuoteVOFactory) { fromPrice(100_00L, market) }, formattedPrice = "100")
 
     private suspend fun awaitBaseline(
         presenter: OfferbookPresenter,
@@ -511,7 +516,7 @@ class OfferbookPresenterFilterTest : PlatformPresentationKoinTestBase() {
                     mockk(relaxed = true),
                     marketPriceServiceFacade,
                     offerUserProfileService,
-                    mockk(relaxed = true),
+                    testReputationServiceFacade(),
                     mockk(relaxed = true),
                     repository,
                     configServiceFacade = FakeConfigServiceFacade(),
@@ -597,7 +602,7 @@ class OfferbookPresenterFilterTest : PlatformPresentationKoinTestBase() {
 
                     override fun selectMarket(marketListItem: MarketListItem): Result<Unit> = Result.success(Unit)
                 }
-            val reputationService = mockk<ReputationServiceFacade>(relaxed = true)
+            val reputationService = testReputationServiceFacade()
             val takeOfferCoordinator = mockk<TakeOfferCoordinator>(relaxed = true)
             val createOfferCoordinator = mockk<CreateOfferCoordinator>(relaxed = true)
             val tradeRestrictingAlertServiceFacade = mockk<TradeRestrictingAlertServiceFacade>(relaxed = true)
@@ -659,6 +664,77 @@ class OfferbookPresenterFilterTest : PlatformPresentationKoinTestBase() {
             )
         }
 
+    /** A known zero score marks a BUY offer whose minimum it cannot cover, as the list renders it. */
+    @Test
+    fun test_known_zero_reputation_marks_buy_offer_short_of_reputation() =
+        runTest {
+            val reputationService = testReputationServiceFacade(ReputationScoreVO(0, 0.0, 0))
+            val offer = makeOffer("b1", isMy = false, quoteMethods = listOf("SEPA"), baseMethods = listOf("MAIN_CHAIN"), direction = DirectionEnum.BUY)
+            val presenter = buildPresenterWithOffers(listOf(offer), reputationService, pricedMarkets = true)
+            runCurrent()
+
+            presenter.onSelectDirection(DirectionEnum.SELL)
+            awaitSortedCount(presenter, 1)
+
+            assertTrue(
+                presenter.sortedFilteredOffers.value
+                    .single()
+                    .isInvalidDueToReputation,
+            )
+        }
+
+    /** A score that arrives after the list is shown marks the offers it cannot cover, with nothing else changing. */
+    @Test
+    fun test_reputation_arriving_later_marks_buy_offers_without_other_input_changes() =
+        runTest {
+            val snapshot = MutableStateFlow<Map<String, Long>>(emptyMap())
+            val reputationService =
+                mockk<ReputationServiceFacade> {
+                    every { scoreByUserProfileId } returns snapshot
+                    coEvery { getReputation(any()) } returns Result.failure(NoSuchElementException("not loaded yet"))
+                }
+            val offer = makeOffer("b1", isMy = false, quoteMethods = listOf("SEPA"), baseMethods = listOf("MAIN_CHAIN"), direction = DirectionEnum.BUY)
+            val presenter = buildPresenterWithOffers(listOf(offer), reputationService, pricedMarkets = true)
+            runCurrent()
+            presenter.onSelectDirection(DirectionEnum.SELL)
+            awaitSortedCount(presenter, 1)
+            assertTrue(presenter.reputationGatedOfferIds.value.isEmpty())
+
+            // A snapshot without me: my score is now known to be zero
+            snapshot.value = mapOf("someone-else" to 50_000L)
+
+            assertEquals(setOf("b1"), presenter.reputationGatedOfferIds.filter { it.isNotEmpty() }.first())
+        }
+
+    /** A memoized score holds only while my snapshot entry is unchanged, so a score that grows is picked up. */
+    @Test
+    fun test_memoized_reputation_refetched_when_my_snapshot_entry_changes() =
+        runTest {
+            val snapshot = MutableStateFlow<Map<String, Long>>(emptyMap())
+            val reputationService =
+                mockk<ReputationServiceFacade> {
+                    every { scoreByUserProfileId } returns snapshot
+                    coEvery { getReputation(any()) } returns Result.success(ReputationScoreVO(Long.MAX_VALUE, 5.0, 1))
+                }
+            val allOffers =
+                listOf(
+                    makeOffer("b1", isMy = false, quoteMethods = listOf("SEPA"), baseMethods = listOf("MAIN_CHAIN"), direction = DirectionEnum.BUY),
+                )
+            val presenter = buildPresenterWithOffers(allOffers, reputationService)
+            runCurrent()
+            presenter.onSelectDirection(DirectionEnum.SELL)
+            awaitSortedCount(presenter, allOffers.size)
+            coVerify(exactly = 1) { reputationService.getReputation(any()) }
+
+            snapshot.value = mapOf("me" to 30_000L)
+            presenter.onSelectDirection(DirectionEnum.BUY)
+            awaitSortedCount(presenter, 0)
+            presenter.onSelectDirection(DirectionEnum.SELL)
+            awaitSortedCount(presenter, allOffers.size)
+
+            coVerify(exactly = 2) { reputationService.getReputation(any()) }
+        }
+
     /**
      * Regression for the "offers appear seconds late" field report: every BUY-direction offer needs
      * MY reputation score (I would be the seller), and the pipeline used to fetch it once PER OFFER —
@@ -671,6 +747,7 @@ class OfferbookPresenterFilterTest : PlatformPresentationKoinTestBase() {
         runTest {
             val reputationService =
                 mockk<ReputationServiceFacade> {
+                    every { scoreByUserProfileId } returns MutableStateFlow(emptyMap())
                     coEvery { getReputation(any()) } returns Result.success(ReputationScoreVO(Long.MAX_VALUE, 5.0, 1))
                 }
             // direction = BUY -> maker buys -> I would sell -> shown on the SELL tab, needs MY score
@@ -738,6 +815,7 @@ class OfferbookPresenterFilterTest : PlatformPresentationKoinTestBase() {
         runTest {
             val reputationService =
                 mockk<ReputationServiceFacade> {
+                    every { scoreByUserProfileId } returns MutableStateFlow(emptyMap())
                     coEvery { getReputation(any()) } throws RuntimeException("network layer blew up")
                 }
             val allOffers =
@@ -766,7 +844,7 @@ class OfferbookPresenterFilterTest : PlatformPresentationKoinTestBase() {
     @Test
     fun test_pipeline_never_fetches_reputation_for_sell_direction_offers() =
         runTest {
-            val reputationService = mockk<ReputationServiceFacade>(relaxed = true)
+            val reputationService = testReputationServiceFacade()
             val allOffers =
                 listOf(
                     makeOffer("s1", isMy = false, quoteMethods = listOf("SEPA"), baseMethods = listOf("MAIN_CHAIN")),
@@ -791,7 +869,7 @@ class OfferbookPresenterFilterTest : PlatformPresentationKoinTestBase() {
     @Test
     fun test_my_reputation_warmed_up_at_attach() =
         runTest {
-            val reputationService = mockk<ReputationServiceFacade>(relaxed = true)
+            val reputationService = testReputationServiceFacade()
             val presenter = buildPresenterWithOffers(emptyList(), reputationService)
             advanceUntilIdle()
 
@@ -811,6 +889,7 @@ class OfferbookPresenterFilterTest : PlatformPresentationKoinTestBase() {
             val gate = CompletableDeferred<Unit>()
             val reputationService =
                 mockk<ReputationServiceFacade> {
+                    every { scoreByUserProfileId } returns MutableStateFlow(emptyMap())
                     coEvery { getReputation(any()) } coAnswers {
                         gate.await()
                         Result.success(ReputationScoreVO(Long.MAX_VALUE, 5.0, 1))
@@ -844,6 +923,7 @@ class OfferbookPresenterFilterTest : PlatformPresentationKoinTestBase() {
         runTest {
             val reputationService =
                 mockk<ReputationServiceFacade> {
+                    every { scoreByUserProfileId } returns MutableStateFlow(emptyMap())
                     coEvery { getReputation(any()) } coAnswers {
                         delay(500)
                         Result.success(ReputationScoreVO(Long.MAX_VALUE, 5.0, 1))

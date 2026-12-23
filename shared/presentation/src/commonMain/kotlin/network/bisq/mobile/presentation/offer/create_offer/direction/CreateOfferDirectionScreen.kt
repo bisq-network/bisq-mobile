@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.tooling.preview.Preview
 import network.bisq.mobile.i18n.i18n
 import network.bisq.mobile.presentation.common.ui.components.atoms.AutoResizeText
 import network.bisq.mobile.presentation.common.ui.components.atoms.BisqButton
@@ -20,34 +21,39 @@ import network.bisq.mobile.presentation.common.ui.components.layout.MultiScreenW
 import network.bisq.mobile.presentation.common.ui.components.organisms.offer.SellerReputationWarningDialog
 import network.bisq.mobile.presentation.common.ui.theme.BisqTheme
 import network.bisq.mobile.presentation.common.ui.theme.BisqUIConstants
+import network.bisq.mobile.presentation.common.ui.utils.ExcludeFromCoverage
 import network.bisq.mobile.presentation.common.ui.utils.RememberPresenterLifecycle
-import network.bisq.mobile.presentation.offer.create_offer.CreateOfferCoordinator
 import org.koin.compose.koinInject
 
 @Composable
 fun CreateOfferDirectionScreen() {
     val presenter: CreateOfferDirectionPresenter = koinInject()
-    val createCoordinator: CreateOfferCoordinator = koinInject()
     RememberPresenterLifecycle(presenter)
 
-    val showSellerReputationWarning by presenter.showSellerReputationWarning.collectAsState()
-    val marketName by presenter.marketName.collectAsState()
-    val headline by presenter.headline.collectAsState()
+    val uiState by presenter.uiState.collectAsState()
 
+    CreateOfferDirectionContent(uiState = uiState, onAction = presenter::onAction)
+}
+
+@Composable
+fun CreateOfferDirectionContent(
+    uiState: CreateOfferDirectionUiState,
+    onAction: (CreateOfferDirectionUiAction) -> Unit,
+) {
     MultiScreenWizardScaffold(
         "bisqEasy.tradeWizard.progress.directionAndMarket".i18n(),
         stepIndex = 1,
-        stepsLength = if (createCoordinator.skipCurrency) 6 else 7,
+        stepsLength = uiState.stepsLength,
         horizontalAlignment = Alignment.Start,
         showNextPrevButtons = false,
-        shouldBlurBg = showSellerReputationWarning,
+        shouldBlurBg = uiState.showSellerReputationWarning,
         showUserAvatar = false,
-        closeAction = !showSellerReputationWarning,
-        onConfirmedClose = presenter::onClose,
+        closeAction = !uiState.showSellerReputationWarning,
+        onConfirmedClose = { onAction(CreateOfferDirectionUiAction.OnClose) },
     ) {
-        val name = marketName
+        val name = uiState.marketName
+        val full = uiState.headline
         if (name != null) {
-            val full = headline
             val start = full.indexOf(name)
             if (start >= 0) {
                 val annotated =
@@ -71,7 +77,7 @@ fun CreateOfferDirectionScreen() {
             }
         } else {
             AutoResizeText(
-                headline,
+                full,
                 color = BisqTheme.colors.white,
                 textStyle = BisqTheme.typography.h3Light,
                 maxLines = 1,
@@ -81,7 +87,7 @@ fun CreateOfferDirectionScreen() {
         BisqGap.V2()
 
         BisqButton(
-            onClick = { presenter.onBuySelected() },
+            onClick = { onAction(CreateOfferDirectionUiAction.OnBuySelect) },
             backgroundColor = BisqTheme.colors.primaryDim,
             modifier = Modifier.fillMaxWidth(),
             padding = PaddingValues(vertical = BisqUIConstants.ScreenPadding4X),
@@ -93,7 +99,7 @@ fun CreateOfferDirectionScreen() {
         BisqGap.V2()
 
         BisqButton(
-            onClick = { presenter.onSellSelected() },
+            onClick = { onAction(CreateOfferDirectionUiAction.OnSellSelect) },
             backgroundColor = BisqTheme.colors.dark_grey40,
             modifier = Modifier.fillMaxWidth(),
             padding = PaddingValues(vertical = BisqUIConstants.ScreenPadding4X),
@@ -103,10 +109,39 @@ fun CreateOfferDirectionScreen() {
         BisqText.LargeLightGrey("mobile.bisqEasy.tradeWizard.direction.sell.helpText".i18n(), textAlign = TextAlign.Center)
     }
 
-    if (showSellerReputationWarning) {
+    if (uiState.showSellerReputationWarning) {
         SellerReputationWarningDialog(
-            onDismiss = { presenter.onDismissSellerReputationWarning() },
-            onClick = { presenter.onNavigateToReputation() },
+            onDismiss = { onAction(CreateOfferDirectionUiAction.OnDismissSellerReputationWarning) },
+            onClick = { onAction(CreateOfferDirectionUiAction.OnNavigateToReputation) },
+        )
+    }
+}
+
+@ExcludeFromCoverage
+@Preview
+@Composable
+private fun CreateOfferDirectionContent_WithMarketPreview() {
+    BisqTheme.Preview {
+        CreateOfferDirectionContent(
+            uiState =
+                CreateOfferDirectionUiState(
+                    headline = "You want to buy or sell Bitcoin with US Dollar?",
+                    marketName = "US Dollar",
+                    stepsLength = 6,
+                ),
+            onAction = {},
+        )
+    }
+}
+
+@ExcludeFromCoverage
+@Preview
+@Composable
+private fun CreateOfferDirectionContent_NoMarketPreview() {
+    BisqTheme.Preview {
+        CreateOfferDirectionContent(
+            uiState = CreateOfferDirectionUiState(headline = "You want to buy or sell Bitcoin?"),
+            onAction = {},
         )
     }
 }

@@ -84,7 +84,7 @@ class PrivateChatPresenterTest : PresentationKoinTestBase() {
             Unit
         }
         every { reputationServiceFacade.scoreByUserProfileId } returns reputationScores
-        coEvery { reputationServiceFacade.getReputation(any()) } returns Result.failure(IllegalStateException("none"))
+        coEvery { reputationServiceFacade.getReputation(any()) } returns Result.failure(NoSuchElementException("none"))
 
         presenter =
             PrivateChatPresenter(

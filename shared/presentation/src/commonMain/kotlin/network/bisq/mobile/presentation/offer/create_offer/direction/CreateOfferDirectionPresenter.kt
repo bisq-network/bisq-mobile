@@ -1,15 +1,11 @@
 package network.bisq.mobile.presentation.offer.create_offer.direction
 
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.mapLatest
-import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import network.bisq.mobile.data.replicated.offer.DirectionEnum
 import network.bisq.mobile.data.replicated.user.profile.UserProfileVOExtension.id
 import network.bisq.mobile.data.service.reputation.ReputationServiceFacade
@@ -18,6 +14,8 @@ import network.bisq.mobile.domain.analytics.AnalyticsEvent
 import network.bisq.mobile.domain.utils.CurrencyUtils
 import network.bisq.mobile.i18n.I18nSupport
 import network.bisq.mobile.i18n.i18n
+import network.bisq.mobile.presentation.common.reputation.awaitReputation
+import network.bisq.mobile.presentation.common.ui.components.organisms.SnackbarType
 import network.bisq.mobile.presentation.common.ui.navigation.NavRoute
 import network.bisq.mobile.presentation.main.MainPresenter
 import network.bisq.mobile.presentation.offer.OfferFlowPresenter
@@ -31,107 +29,116 @@ class CreateOfferDirectionPresenter(
 ) : OfferFlowPresenter(mainPresenter) {
     override fun analyticsScreenEvent(): AnalyticsEvent.ScreenOpened = AnalyticsEvent.ScreenOpened.CreateOfferDirection
 
-    var direction: DirectionEnum = createOfferCoordinator.createOfferModel.direction
+    private var direction: DirectionEnum = createOfferCoordinator.createOfferModel.direction
 
-    @OptIn(ExperimentalCoroutinesApi::class)
-    val marketName: StateFlow<String?> =
-        I18nSupport.currentLanguage
-            .mapLatest { _ ->
-                createOfferCoordinator.createOfferModel.market?.let { market ->
-                    CurrencyUtils.getLocaleFiatCurrencyName(
-                        market.quoteCurrencyCode,
-                        market.quoteCurrencyName,
-                    )
-                }
-            }.stateIn(
-                presenterScope,
-                SharingStarted.WhileSubscribed(5000),
-                null,
-            )
+    private val _uiState =
+        MutableStateFlow(
+            CreateOfferDirectionUiState(
+                stepsLength = if (createOfferCoordinator.skipCurrency) 6 else 7,
+            ).withLocalizedTexts(),
+        )
+    val uiState: StateFlow<CreateOfferDirectionUiState> = _uiState.asStateFlow()
 
-    val headline: StateFlow<String> =
-        marketName
-            .map { localizedMarketName ->
-                if (localizedMarketName != null) {
-                    "mobile.bisqEasy.tradeWizard.directionAndMarket.headlineWithMarket".i18n(localizedMarketName)
-                } else {
-                    "mobile.bisqEasy.tradeWizard.directionAndMarket.headlineNoMarket".i18n()
-                }
-            }.stateIn(
-                presenterScope,
-                SharingStarted.WhileSubscribed(5000),
-                "mobile.bisqEasy.tradeWizard.directionAndMarket.headlineNoMarket".i18n(),
-            )
-
-    @OptIn(ExperimentalCoroutinesApi::class)
-    private val reputationTotalScore =
-        userProfileServiceFacade.selectedUserProfile
-            .mapLatest { profile ->
-                profile
-                    ?.let {
-                        reputationServiceFacade.getReputation(it.id).also { result ->
-                            result.onFailure { throwable ->
-                                log.w(
-                                    throwable,
-                                    "CreateOfferDirectionPresenter",
-                                ) { "Exception at reputationServiceFacade.getReputation" }
-                            }
-                        }
-                    }?.let { it.getOrNull()?.totalScore } ?: 0L
-            }.stateIn(
-                presenterScope,
-                SharingStarted.WhileSubscribed(5000),
-                0L,
-            )
-
-    private var reputationCollectorJob: Job? = null
-
-    private val _showSellerReputationWarning = MutableStateFlow(false)
-    val showSellerReputationWarning: StateFlow<Boolean> = _showSellerReputationWarning.asStateFlow()
-
-    fun setShowSellerReputationWarning(value: Boolean) {
-        _showSellerReputationWarning.value = value
-    }
+    private val isSellSelectEnabled = MutableStateFlow(true)
+    private var sellSelectJob: Job? = null
+    private var languageJob: Job? = null
 
     override fun onViewAttached() {
         super.onViewAttached()
-        reputationCollectorJob?.cancel()
-        reputationCollectorJob = reputationTotalScore.launchIn(presenterScope)
+        observeLanguage()
     }
 
     override fun onViewUnattaching() {
         super.onViewUnattaching()
-        reputationCollectorJob?.cancel()
-        reputationCollectorJob = null
+        cancelPendingSellSelect()
+        languageJob?.cancel()
+        languageJob = null
     }
 
-    fun onBuySelected() {
+    fun onAction(action: CreateOfferDirectionUiAction) {
+        when (action) {
+            CreateOfferDirectionUiAction.OnBuySelect -> onBuySelect()
+            CreateOfferDirectionUiAction.OnSellSelect -> onSellSelect()
+            CreateOfferDirectionUiAction.OnClose -> onClose()
+            CreateOfferDirectionUiAction.OnNavigateToReputation -> onNavigateToReputation()
+            CreateOfferDirectionUiAction.OnDismissSellerReputationWarning -> setSellerReputationWarning(false)
+        }
+    }
+
+    private fun onBuySelect() {
+        cancelPendingSellSelect()
         direction = DirectionEnum.BUY
         navigateNext()
     }
 
-    fun onSellSelected() {
-        val userReputation = reputationTotalScore.value
-        if (userReputation == 0L) {
-            setShowSellerReputationWarning(true)
-        } else {
-            direction = DirectionEnum.SELL
-            navigateNext()
-        }
+    private fun onSellSelect() {
+        // Null means a lookup is already running, which must stay cancellable
+        guardedSuspendAction(isSellSelectEnabled, "sellSelect") {
+            val score = findMyReputationScore()
+            when {
+                score == null ->
+                    showSnackbar(
+                        "mobile.reputation.notLoaded.mine".i18n(),
+                        type = SnackbarType.ERROR,
+                    )
+
+                score == 0L -> setSellerReputationWarning(true)
+
+                else -> {
+                    direction = DirectionEnum.SELL
+                    navigateNext()
+                }
+            }
+        }?.let { sellSelectJob = it }
     }
 
-    fun onClose() {
+    /** Null when the score is not known, as opposed to known to be zero. */
+    private suspend fun findMyReputationScore(): Long? {
+        val profile = userProfileServiceFacade.selectedUserProfile.value ?: return null
+        return reputationServiceFacade.awaitReputation(profile.id)?.totalScore
+    }
+
+    /** The user moved on, so a score arriving later must not navigate anymore. */
+    private fun cancelPendingSellSelect() {
+        sellSelectJob?.cancel()
+        sellSelectJob = null
+    }
+
+    private fun onClose() {
+        cancelPendingSellSelect()
         commitToModel()
         navigateToOfferbookTab()
     }
 
-    fun onNavigateToReputation() {
+    private fun onNavigateToReputation() {
         navigateTo(NavRoute.Reputation)
-        setShowSellerReputationWarning(false)
+        setSellerReputationWarning(false)
     }
 
-    fun onDismissSellerReputationWarning() {
-        setShowSellerReputationWarning(false)
+    private fun setSellerReputationWarning(show: Boolean) {
+        _uiState.update { it.copy(showSellerReputationWarning = show) }
+    }
+
+    private fun observeLanguage() {
+        languageJob?.cancel()
+        languageJob =
+            presenterScope.launch {
+                I18nSupport.currentLanguage.collect { _uiState.update { it.withLocalizedTexts() } }
+            }
+    }
+
+    private fun CreateOfferDirectionUiState.withLocalizedTexts(): CreateOfferDirectionUiState {
+        val marketName =
+            createOfferCoordinator.createOfferModel.market?.let { market ->
+                CurrencyUtils.getLocaleFiatCurrencyName(market.quoteCurrencyCode, market.quoteCurrencyName)
+            }
+        val headline =
+            if (marketName != null) {
+                "mobile.bisqEasy.tradeWizard.directionAndMarket.headlineWithMarket".i18n(marketName)
+            } else {
+                "mobile.bisqEasy.tradeWizard.directionAndMarket.headlineNoMarket".i18n()
+            }
+        return copy(marketName = marketName, headline = headline)
     }
 
     private fun navigateNext() {

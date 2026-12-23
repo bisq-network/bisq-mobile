@@ -21,6 +21,14 @@ sealed class TakeOfferEligibility {
         /** True when the taker would be the seller (BUY offer) — their own score is the one lacking. */
         val isSellerAsTakerWarning: Boolean,
     ) : TakeOfferEligibility()
+
+    /**
+     * The seller's score could not be loaded, which is not the same as missing reputation: the take
+     * is refused and [message] asks the user to try again.
+     */
+    data class ReputationUnknown(
+        val message: String,
+    ) : TakeOfferEligibility()
 }
 
 /**
