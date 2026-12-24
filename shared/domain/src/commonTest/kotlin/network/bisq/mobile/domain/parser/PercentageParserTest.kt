@@ -1,8 +1,11 @@
 package network.bisq.mobile.domain.parser
 
+import network.bisq.mobile.data.utils.setDefaultLocale
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class PercentageParserTest {
     private val tolerance = 1e-9
@@ -90,5 +93,19 @@ class PercentageParserTest {
         assertEquals(104.0, PercentageParser.parseOrNull("10,400.00")!!, tolerance)
         assertEquals(104.0, PercentageParser.parseOrNull("10.400,00")!!, tolerance)
         assertEquals(104.0, PercentageParser.parseOrNull("10\u202F400,00")!!, tolerance)
+    }
+
+    @Test
+    fun `parseOrNull reads a single separator as the decimal point in any language`() {
+        val wrong = mutableListOf<String>()
+        for (language in listOf("en", "es", "de", "fr")) {
+            setDefaultLocale(language)
+            for ((input, expected) in listOf("0,005" to 0.00005, "0.005" to 0.00005, "1,234" to 0.01234, "1.234" to 0.01234, "12,5" to 0.125)) {
+                val parsed = PercentageParser.parseOrNull(input)
+                if (parsed == null || abs(parsed - expected) > tolerance) wrong += "[$language] '$input' parsed as $parsed, expected $expected"
+            }
+        }
+        setDefaultLocale("en")
+        assertTrue(wrong.isEmpty(), wrong.joinToString("\n"))
     }
 }

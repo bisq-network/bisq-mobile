@@ -120,8 +120,8 @@ class CreateOfferPricePresenter(
     }
 
     /**
-     * Recomputes the price against the new market price. A percentage keeps its validity, which
-     * does not depend on the market. A fixed price that was valid and that the move pushed out of
+     * Recomputes the price against the new market price. A percentage is judged from its own text,
+     * as its range does not depend on the market. A fixed price that was valid and that the move pushed out of
      * range is pulled back to the nearest limit; one that was already invalid is being typed and
      * is left as the user typed it.
      */
@@ -129,7 +129,7 @@ class CreateOfferPricePresenter(
         try {
             val wasValid = _formattedPercentagePriceValid.value
             if (priceType.value == PriceType.PERCENTAGE) {
-                onPercentagePriceChanged(_formattedPercentagePrice.value, wasValid)
+                onPercentagePriceChanged(_formattedPercentagePrice.value, true)
                 return
             }
 
@@ -154,6 +154,12 @@ class CreateOfferPricePresenter(
 
     fun onSelectPriceType(value: PriceType) {
         _priceType.value = value
+        // Both tabs share one validity flag: judge the selected tab's own entry.
+        if (value == PriceType.PERCENTAGE) {
+            onPercentagePriceChanged(_formattedPercentagePrice.value, true)
+        } else {
+            onFixPriceChanged(_formattedPrice.value, true)
+        }
     }
 
     fun onPercentagePriceChanged(
@@ -165,8 +171,15 @@ class CreateOfferPricePresenter(
         val error = percentageInputError(value)
         _percentageError.value = error
         val valid = isValid && error == null
+        val parsed = PercentageParser.parseOrNull(value)
+        if (parsed == null) {
+            // Keep the last committed percentage: 0% here would be saved by Back or Close.
+            _formattedPercentagePriceValid.value = false
+            _formattedPriceValid.value = false
+            return
+        }
         try {
-            percentagePriceValue = PercentageParser.parse(value)
+            percentagePriceValue = parsed
             val marketPriceQuote = createOfferCoordinator.getMostRecentPriceQuote(createOfferModel.market!!)
             priceQuote = PriceUtil.fromMarketPriceMarkup(marketPriceQuote, this.percentagePriceValue)
             _formattedPrice.value = PriceQuoteFormatter.format(priceQuote)
@@ -179,7 +192,7 @@ class CreateOfferPricePresenter(
 
         _formattedPercentagePriceValid.value = valid
         _formattedPriceValid.value = valid
-        if (valid) _fixedPriceError.value = null
+        _fixedPriceError.value = rangeError(percentagePriceValue)
 
         if (isBuy.value) {
             updateHintText(percentagePriceValue)
@@ -275,6 +288,7 @@ class CreateOfferPricePresenter(
      */
     fun fixedPriceInputError(value: String): String? {
         if (value.isBlank()) return "mobile.validation.valueCannotBeEmpty".i18n()
+        if (value.none { it.isDigit() }) return "mobile.validation.invalidPrice".i18n()
         val price = PriceParser.parseOrNull(value)
         val percentage =
             when {

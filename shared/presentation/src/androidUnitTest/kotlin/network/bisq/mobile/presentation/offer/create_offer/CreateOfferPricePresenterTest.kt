@@ -662,6 +662,75 @@ class CreateOfferPricePresenterTest : PlatformPresentationKoinTestBase() {
         assertTrue(wrong.isEmpty(), wrong.joinToString("\n"))
     }
 
+    /**
+     * The tabs share one validity flag: switching to a tab must judge that tab's own entry, not
+     * keep the other tab's failure.
+     */
+    @Test
+    fun onSelectPriceType_judgesTheSelectedTabsEntry() =
+        runTest {
+            val market = MovableMarketPrice(100_000.0)
+            val pricePresenter = makePresenterOn(market)
+            pricePresenter.onViewAttached()
+            advanceUntilIdle()
+            pricePresenter.onSelectPriceType(CreateOfferCoordinator.PriceType.FIXED)
+            pricePresenter.onFixPriceChanged("105000", true)
+            pricePresenter.onFixPriceChanged("abc", true)
+            assertFalse(pricePresenter.formattedPercentagePriceValid.value)
+
+            pricePresenter.onSelectPriceType(CreateOfferCoordinator.PriceType.PERCENTAGE)
+            assertTrue(pricePresenter.formattedPercentagePriceValid.value, "percentage tab entry is valid")
+
+            market.moveTo(101_000.0)
+            advanceUntilIdle()
+            assertTrue(pricePresenter.formattedPercentagePriceValid.value, "a market update keeps it valid")
+
+            pricePresenter.onSelectPriceType(CreateOfferCoordinator.PriceType.FIXED)
+            pricePresenter.onFixPriceChanged("abc", true)
+            pricePresenter.onSelectPriceType(CreateOfferCoordinator.PriceType.FIXED)
+            assertFalse(pricePresenter.formattedPercentagePriceValid.value, "fixed tab entry is still invalid")
+        }
+
+    /**
+     * A percentage sets the fixed price shown on the other tab, so it must also set that field's error.
+     */
+    @Test
+    fun onPercentagePriceChanged_setsTheFixedPriceErrorFromThePercentage() {
+        val pricePresenter = makePresenterAtMarket100k()
+        val tooLow = "mobile.bisqEasy.tradeWizard.price.tradePrice.type.percentage.validation.shouldBeGreaterThanMarketPrice".i18n()
+
+        pricePresenter.onFixPriceChanged("1050000", true)
+        pricePresenter.onPercentagePriceChanged("-11", true)
+        assertEquals(tooLow, pricePresenter.fixedPriceError.value)
+
+        pricePresenter.onPercentagePriceChanged("5", true)
+        assertEquals(null, pricePresenter.fixedPriceError.value)
+    }
+
+    /**
+     * Text that is not a percentage must not replace the committed percentage with 0%, which Back
+     * or Close would then save.
+     */
+    @Test
+    fun onPercentagePriceChanged_keepsTheLastPercentageForUnparseableText() {
+        val pricePresenter = makePresenterAtMarket100k()
+        pricePresenter.onPercentagePriceChanged("5", true)
+        val quote = pricePresenter.priceQuote.value
+
+        pricePresenter.onPercentagePriceChanged("abc", true)
+
+        assertEquals(0.05, pricePresenter.percentagePriceValue, 1e-9)
+        assertEquals(quote, pricePresenter.priceQuote.value)
+        assertFalse(pricePresenter.formattedPercentagePriceValid.value)
+        assertEquals("abc", pricePresenter.formattedPercentagePrice.value)
+    }
+
+    @Test
+    fun fixedPriceInputError_flagsInputWithNoDigits() {
+        val pricePresenter = makePresenterAtMarket100k()
+        assertEquals("mobile.validation.invalidPrice".i18n(), pricePresenter.fixedPriceInputError("%"))
+    }
+
     private class MovableMarketPrice(
         price: Double,
     ) : MarketPriceServiceFacade(SettingsRepositoryMock()) {
