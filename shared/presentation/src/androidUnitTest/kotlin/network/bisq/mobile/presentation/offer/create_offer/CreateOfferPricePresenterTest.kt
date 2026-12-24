@@ -731,6 +731,104 @@ class CreateOfferPricePresenterTest : PlatformPresentationKoinTestBase() {
         assertEquals("mobile.validation.invalidPrice".i18n(), pricePresenter.fixedPriceInputError("%"))
     }
 
+    /**
+     * The other tab shows a rounded projection of the committed price. Switching tabs must not
+     * reparse that text and commit the rounded value.
+     */
+    @Test
+    fun onSelectPriceType_keepsThePreciseCommittedPrice() {
+        val pricePresenter = makePresenterAtMarket100k()
+        pricePresenter.onSelectPriceType(CreateOfferCoordinator.PriceType.FIXED)
+        pricePresenter.onFixPriceChanged("105123.45", true)
+        val quote = pricePresenter.priceQuote.value
+        val percentage = pricePresenter.percentagePriceValue
+
+        pricePresenter.onSelectPriceType(CreateOfferCoordinator.PriceType.PERCENTAGE)
+        assertEquals(quote, pricePresenter.priceQuote.value)
+        assertEquals(percentage, pricePresenter.percentagePriceValue, 0.0)
+
+        pricePresenter.onSelectPriceType(CreateOfferCoordinator.PriceType.FIXED)
+        assertEquals(quote, pricePresenter.priceQuote.value)
+        assertEquals(percentage, pricePresenter.percentagePriceValue, 0.0)
+    }
+
+    /**
+     * A market move recomputes the quote from the committed percentage, also while the field
+     * holds text that is not a percentage, so the quote never lags the market.
+     */
+    @Test
+    fun marketUpdate_recomputesTheQuoteFromTheCommittedPercentage() =
+        runTest {
+            val market = MovableMarketPrice(100_000.0)
+            val pricePresenter = makePresenterOn(market)
+            pricePresenter.onViewAttached()
+            advanceUntilIdle()
+            pricePresenter.onPercentagePriceChanged("5", true)
+            pricePresenter.onPercentagePriceChanged("abc", true)
+
+            market.moveTo(110_000.0)
+            advanceUntilIdle()
+
+            assertEquals(with(PriceQuoteVOFactory) { fromPrice(115_500.0, MarketVOFactory.USD) }.value, pricePresenter.priceQuote.value)
+            assertEquals(0.05, pricePresenter.percentagePriceValue, 1e-9)
+            assertEquals("abc", pricePresenter.formattedPercentagePrice.value)
+            assertFalse(pricePresenter.formattedPercentagePriceValid.value)
+        }
+
+    @Test
+    fun fixedPriceInputError_doesNotChangeTheCommittedPrice() {
+        val pricePresenter = makePresenterAtMarket100k()
+        pricePresenter.onFixPriceChanged("105000", true)
+        val quote = pricePresenter.priceQuote.value
+
+        pricePresenter.fixedPriceInputError("120000")
+
+        assertEquals(quote, pricePresenter.priceQuote.value)
+        assertEquals(0.05, pricePresenter.percentagePriceValue, 1e-9)
+    }
+
+    /**
+     * A market move in percentage mode rewrites the fixed price text, so it must also refresh that
+     * field's error, which decides validity when switching back.
+     */
+    @Test
+    fun marketUpdate_refreshesTheFixedPriceErrorWithItsText() =
+        runTest {
+            val market = MovableMarketPrice(100_000.0)
+            val pricePresenter = makePresenterOn(market)
+            pricePresenter.onViewAttached()
+            advanceUntilIdle()
+            pricePresenter.onSelectPriceType(CreateOfferCoordinator.PriceType.FIXED)
+            pricePresenter.onFixPriceChanged("105000", true)
+            pricePresenter.onFixPriceChanged("abc", true)
+            pricePresenter.onSelectPriceType(CreateOfferCoordinator.PriceType.PERCENTAGE)
+
+            market.moveTo(101_000.0)
+            advanceUntilIdle()
+            assertEquals(null, pricePresenter.fixedPriceError.value)
+
+            pricePresenter.onSelectPriceType(CreateOfferCoordinator.PriceType.FIXED)
+            assertTrue(pricePresenter.formattedPercentagePriceValid.value)
+        }
+
+    /**
+     * A percentage that cannot be turned into a quote (below -100%) must not be committed apart
+     * from its quote: the pair stays at the last valid entry.
+     */
+    @Test
+    fun onPercentagePriceChanged_keepsTheCommittedPairWhenNoQuoteCanBeMade() {
+        val pricePresenter = makePresenterAtMarket100k()
+        pricePresenter.onPercentagePriceChanged("5", true)
+        val quote = pricePresenter.priceQuote.value
+
+        pricePresenter.onPercentagePriceChanged("-101", true)
+
+        assertEquals(0.05, pricePresenter.percentagePriceValue, 1e-9)
+        assertEquals(quote, pricePresenter.priceQuote.value)
+        assertFalse(pricePresenter.formattedPercentagePriceValid.value)
+        assertTrue(pricePresenter.percentageError.value != null)
+    }
+
     private class MovableMarketPrice(
         price: Double,
     ) : MarketPriceServiceFacade(SettingsRepositoryMock()) {

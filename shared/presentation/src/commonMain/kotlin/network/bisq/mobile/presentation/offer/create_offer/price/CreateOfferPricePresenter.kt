@@ -129,7 +129,12 @@ class CreateOfferPricePresenter(
         try {
             val wasValid = _formattedPercentagePriceValid.value
             if (priceType.value == PriceType.PERCENTAGE) {
-                onPercentagePriceChanged(_formattedPercentagePrice.value, true)
+                // The typed percentage and its validity do not depend on the market; only the quote follows it.
+                val marketPriceQuote = createOfferCoordinator.getMostRecentPriceQuote(createOfferModel.market!!)
+                priceQuote = PriceUtil.fromMarketPriceMarkup(marketPriceQuote, percentagePriceValue)
+                _formattedPrice.value = PriceQuoteFormatter.format(priceQuote)
+                _fixedPriceError.value = rangeError(percentagePriceValue)
+                if (isBuy.value) updateHintText(percentagePriceValue)
                 return
             }
 
@@ -154,12 +159,11 @@ class CreateOfferPricePresenter(
 
     fun onSelectPriceType(value: PriceType) {
         _priceType.value = value
-        // Both tabs share one validity flag: judge the selected tab's own entry.
-        if (value == PriceType.PERCENTAGE) {
-            onPercentagePriceChanged(_formattedPercentagePrice.value, true)
-        } else {
-            onFixPriceChanged(_formattedPrice.value, true)
-        }
+        // Both tabs share one validity flag: judge the selected tab's own entry from its error,
+        // without reparsing its text, which may be a rounded projection of the committed price.
+        val error = if (value == PriceType.PERCENTAGE) _percentageError.value else _fixedPriceError.value
+        _formattedPercentagePriceValid.value = error == null
+        _formattedPriceValid.value = error == null
     }
 
     fun onPercentagePriceChanged(
@@ -179,9 +183,11 @@ class CreateOfferPricePresenter(
             return
         }
         try {
-            percentagePriceValue = parsed
+            // Build the quote first so the percentage and its quote are committed together or not at all.
             val marketPriceQuote = createOfferCoordinator.getMostRecentPriceQuote(createOfferModel.market!!)
-            priceQuote = PriceUtil.fromMarketPriceMarkup(marketPriceQuote, this.percentagePriceValue)
+            val quote = PriceUtil.fromMarketPriceMarkup(marketPriceQuote, parsed)
+            percentagePriceValue = parsed
+            priceQuote = quote
             _formattedPrice.value = PriceQuoteFormatter.format(priceQuote)
         } catch (e: Exception) {
             log.e(e) { "Failed to process percentage price change" }
@@ -316,7 +322,7 @@ class CreateOfferPricePresenter(
             else -> null
         }
 
-    /** The percentage of the entered fixed price to the market price, or null when it cannot be calculated. */
+    /** The percentage of the entered fixed price to the market price, or null when it cannot be calculated. Read-only: validation must not change the committed price. */
     private fun calculatePercentageForFixedValue(value: String): Double? {
         try {
             if (value.isBlank()) {
@@ -338,20 +344,20 @@ class CreateOfferPricePresenter(
                 return null
             }
 
-            priceQuote = PriceQuoteVOFactory.fromPrice(valueAsDouble, market)
+            val quote = PriceQuoteVOFactory.fromPrice(valueAsDouble, market)
             val marketPriceQuote = createOfferCoordinator.getMostRecentPriceQuote(market)
             if (marketPriceQuote.value <= 0) {
                 log.e { "Invalid market price: ${marketPriceQuote.value}" }
                 return null
             }
 
-            percentagePriceValue = PriceUtil.getPercentageToMarketPrice(marketPriceQuote, priceQuote)
-            if (!percentagePriceValue.isFinite()) {
-                log.e { "Invalid percentage calculation result: $percentagePriceValue" }
+            val percentage = PriceUtil.getPercentageToMarketPrice(marketPriceQuote, quote)
+            if (!percentage.isFinite()) {
+                log.e { "Invalid percentage calculation result: $percentage" }
                 return null
             }
 
-            return percentagePriceValue
+            return percentage
         } catch (e: Exception) {
             log.e(e) { "Failed to calculate percentage for fixed value" }
             return null

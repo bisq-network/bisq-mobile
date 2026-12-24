@@ -8,7 +8,7 @@ package network.bisq.mobile.domain.parser
  * with both separators is the app's own formatted percentage ("10.400,00") and is read like a price.
  */
 object PercentageParser {
-    private val plainDecimal = Regex("^-?[0-9]*[.,]?[0-9]*$")
+    private val plainDecimal = Regex("^-?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+)$")
 
     /** The fraction, or 0.0 when the input is blank or not a number. */
     fun parse(value: String): Double = parseOrNull(value) ?: 0.0
