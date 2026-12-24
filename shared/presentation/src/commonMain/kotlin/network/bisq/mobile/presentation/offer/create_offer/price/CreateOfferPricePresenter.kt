@@ -36,7 +36,13 @@ class CreateOfferPricePresenter(
     var fixPriceDescription: String
     var priceTypes: List<PriceType> = PriceType.entries.toList()
     var priceQuote: PriceQuoteVO
-    var percentagePriceValue: Double = 0.0
+
+    /** The committed percentage as a fraction; [percentagePrice] observes it. */
+    var percentagePriceValue: Double
+        get() = _percentagePrice.value
+        set(value) {
+            _percentagePrice.value = value
+        }
     private val _formattedPercentagePrice = MutableStateFlow("")
     val formattedPercentagePrice: StateFlow<String> = _formattedPercentagePrice.asStateFlow()
     private val _formattedPercentagePriceValid = MutableStateFlow(true)
@@ -47,6 +53,10 @@ class CreateOfferPricePresenter(
     private val _formattedPriceValid = MutableStateFlow(true)
     private val _fixedPriceError = MutableStateFlow<String?>(null)
     val fixedPriceError: StateFlow<String?> = _fixedPriceError.asStateFlow()
+    private val _percentageError = MutableStateFlow<String?>(null)
+    val percentageError: StateFlow<String?> = _percentageError.asStateFlow()
+    private val _percentagePrice = MutableStateFlow(0.0)
+    val percentagePrice: StateFlow<Double> = _percentagePrice.asStateFlow()
 
     private val _priceType = MutableStateFlow(PriceType.PERCENTAGE)
     val priceType: StateFlow<PriceType> = _priceType.asStateFlow()
@@ -152,6 +162,9 @@ class CreateOfferPricePresenter(
     ) {
         // The field shows exactly what was typed; only the parsed percentage is committed.
         _formattedPercentagePrice.value = value
+        val error = percentageInputError(value)
+        _percentageError.value = error
+        val valid = isValid && error == null
         try {
             percentagePriceValue = PercentageParser.parse(value)
             val marketPriceQuote = createOfferCoordinator.getMostRecentPriceQuote(createOfferModel.market!!)
@@ -164,9 +177,9 @@ class CreateOfferPricePresenter(
             return
         }
 
-        _formattedPercentagePriceValid.value = isValid
-        _formattedPriceValid.value = isValid
-        if (isValid) _fixedPriceError.value = null
+        _formattedPercentagePriceValid.value = valid
+        _formattedPriceValid.value = valid
+        if (valid) _fixedPriceError.value = null
 
         if (isBuy.value) {
             updateHintText(percentagePriceValue)
@@ -233,6 +246,7 @@ class CreateOfferPricePresenter(
             }
 
             _formattedPercentagePrice.value = PercentageFormatter.format(percentagePriceValue, false)
+            _percentageError.value = rangeError(percentagePriceValue)
             val rangeValid = isValid(percentagePriceValue)
             _formattedPercentagePriceValid.value = isValid && rangeValid
             _formattedPriceValid.value = isValid && rangeValid
@@ -260,58 +274,73 @@ class CreateOfferPricePresenter(
      * committed.
      */
     fun fixedPriceInputError(value: String): String? {
-        val price = value.takeIf { it.isNotBlank() }?.let { PriceParser.parseOrNull(it) }
+        if (value.isBlank()) return "mobile.validation.valueCannotBeEmpty".i18n()
+        val price = PriceParser.parseOrNull(value)
         val percentage =
             when {
-                price == null -> return "mobile.validation.valueCannotBeEmpty".i18n()
+                price == null -> return "mobile.validation.invalidPrice".i18n()
                 price <= 0.0 -> -1.0
-                else -> calculatePercentageForFixedValue(value)
+                else -> calculatePercentageForFixedValue(value) ?: return "mobile.validation.invalidPrice".i18n()
             }
-        return when {
+        return rangeError(percentage)
+    }
+
+    /**
+     * The error shown under the percentage field, or null when the entered percentage is
+     * acceptable. Parses like [onPercentagePriceChanged].
+     */
+    private fun percentageInputError(value: String): String? {
+        if (value.replace("%", "").isBlank()) return "mobile.validation.valueCannotBeEmpty".i18n()
+        val percentage = PercentageParser.parseOrNull(value) ?: return "mobile.validation.invalidPrice".i18n()
+        return rangeError(percentage)
+    }
+
+    private fun rangeError(percentage: Double): String? =
+        when {
             percentage < MIN_PERCENTAGE -> "mobile.bisqEasy.tradeWizard.price.tradePrice.type.percentage.validation.shouldBeGreaterThanMarketPrice".i18n()
             percentage > MAX_PERCENTAGE -> "mobile.bisqEasy.tradeWizard.price.tradePrice.type.percentage.validation.shouldBeLessThanMarketPrice".i18n()
             else -> null
         }
-    }
 
-    fun calculatePercentageForFixedValue(value: String): Double {
+    /** The percentage of the entered fixed price to the market price, or null when it cannot be calculated. */
+    private fun calculatePercentageForFixedValue(value: String): Double? {
         try {
             if (value.isBlank()) {
                 log.w { "Empty value provided to calculatePercentageForFixedValue" }
-                return 0.0
+                return null
             }
             val market = createOfferModel.market
             if (market == null) {
                 log.e { "Market is null in calculatePercentageForFixedValue" }
-                return 0.0
+                return null
             }
             val valueAsDouble = PriceParser.parseOrNull(value)
             if (valueAsDouble == null) {
                 log.w { "Invalid price format: $value" }
-                return 0.0
+                return null
             }
             if (valueAsDouble <= 0.0 || !valueAsDouble.isFinite()) {
                 log.w { "Invalid price value: $valueAsDouble" }
-                return 0.0
+                return null
             }
 
             priceQuote = PriceQuoteVOFactory.fromPrice(valueAsDouble, market)
             val marketPriceQuote = createOfferCoordinator.getMostRecentPriceQuote(market)
             if (marketPriceQuote.value <= 0) {
                 log.e { "Invalid market price: ${marketPriceQuote.value}" }
-                return 0.0
+                return null
             }
 
             percentagePriceValue = PriceUtil.getPercentageToMarketPrice(marketPriceQuote, priceQuote)
             if (!percentagePriceValue.isFinite()) {
                 log.e { "Invalid percentage calculation result: $percentagePriceValue" }
-                return 0.0
+                return null
             }
 
             return percentagePriceValue
         } catch (e: Exception) {
             log.e(e) { "Failed to calculate percentage for fixed value" }
-            return 0.0
+            return null
         }
     }
 

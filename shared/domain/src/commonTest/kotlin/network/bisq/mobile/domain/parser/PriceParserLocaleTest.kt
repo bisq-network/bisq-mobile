@@ -91,4 +91,30 @@ class PriceParserLocaleTest {
         }
         assertTrue(wrong.isEmpty(), wrong.joinToString("\n"))
     }
+
+    @Test
+    fun `parse rejects malformed digit grouping in every app language`() {
+        val malformed = listOf("105.0.00", "1,2.5", "10.00.0", "1.05.000,00", "1.2345,00", "12,34,5.00", "1,0000.00", "1,2.3,4", "105.000.0")
+        val wellFormed =
+            listOf(
+                "105.000.000" to 105_000_000.0,
+                "105,000,000" to 105_000_000.0,
+                "1,05,000.00" to 105_000.0,
+                "10,50,000" to 1_050_000.0,
+                "1.234.567,89" to 1_234_567.89,
+            )
+        val wrong = mutableListOf<String>()
+        for (language in appLanguages) {
+            setDefaultLocale(language)
+            for (input in malformed) {
+                val parsed = PriceParser.parseOrNull(input)
+                if (parsed != null) wrong += "[$language] '$input' parsed as $parsed, expected rejection"
+            }
+            for ((input, expected) in wellFormed) {
+                val parsed = PriceParser.parseOrNull(input)
+                if (parsed != expected) wrong += "[$language] '$input' parsed as $parsed, expected $expected"
+            }
+        }
+        assertTrue(wrong.isEmpty(), wrong.joinToString("\n"))
+    }
 }

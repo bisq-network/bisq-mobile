@@ -591,6 +591,77 @@ class CreateOfferPricePresenterTest : PlatformPresentationKoinTestBase() {
             assertEquals(clamped, pricePresenter.priceQuote.value)
         }
 
+    /**
+     * The slider is placed from the numeric percentage, not by reparsing the formatted text, which
+     * carries grouping separators for large values ("10,400.00").
+     */
+    @Test
+    fun percentagePrice_exposesTheNumericPercentageForTheSlider() {
+        val pricePresenter = makePresenterAtMarket100k()
+
+        pricePresenter.onFixPriceChanged("10500000", true)
+        assertEquals(104.0, pricePresenter.percentagePrice.value, 1e-9)
+
+        pricePresenter.onPercentagePriceChanged("12,5", true)
+        assertEquals(0.125, pricePresenter.percentagePrice.value, 1e-9)
+    }
+
+    /**
+     * A price that parses but cannot be turned into a quote (too large for the currency) is not an
+     * acceptable price and gets an error under the field.
+     */
+    @Test
+    fun fixedPriceInputError_flagsAPriceThatCannotBeCalculated() {
+        val pricePresenter = makePresenterAtMarket100k()
+
+        assertEquals("mobile.validation.invalidPrice".i18n(), pricePresenter.fixedPriceInputError("1000000000000000"))
+        pricePresenter.onFixPriceChanged("1000000000000000", true)
+        assertFalse(pricePresenter.formattedPercentagePriceValid.value)
+    }
+
+    /**
+     * The percentage field error is judged on the number the presenter commits, in any language.
+     */
+    @Test
+    fun percentageError_judgesTheEnteredPercentageInAnyLanguage() {
+        val empty = "mobile.validation.valueCannotBeEmpty".i18n()
+        val tooLow = "mobile.bisqEasy.tradeWizard.price.tradePrice.type.percentage.validation.shouldBeGreaterThanMarketPrice".i18n()
+        val tooHigh = "mobile.bisqEasy.tradeWizard.price.tradePrice.type.percentage.validation.shouldBeLessThanMarketPrice".i18n()
+        val invalid = "mobile.validation.invalidPrice".i18n()
+        val cases =
+            listOf(
+                Triple("en", "5,5", null),
+                Triple("en", "5.5", null),
+                Triple("es", "5.5", null),
+                Triple("es", "5,5", null),
+                Triple("en", "5%", null),
+                Triple("en", "-10", null),
+                Triple("en", "50", null),
+                Triple("en", "60", tooHigh),
+                Triple("es", "-10,5", tooLow),
+                Triple("en", "", empty),
+                Triple("en", "-", invalid),
+                Triple("en", "abc", invalid),
+            )
+        val wrong = mutableListOf<String>()
+        for ((tag, input, expected) in cases) {
+            val previous = Locale.getDefault()
+            Locale.setDefault(Locale.forLanguageTag(tag))
+            try {
+                val pricePresenter = makePresenterAtMarket100k()
+                pricePresenter.onPercentagePriceChanged(input, true)
+                val actual = pricePresenter.percentageError.value
+                val valid = pricePresenter.formattedPercentagePriceValid.value
+                if (actual != expected || valid != (expected == null)) {
+                    wrong += "[$tag] '$input' gave error '$actual' valid=$valid, expected '$expected'"
+                }
+            } finally {
+                Locale.setDefault(previous)
+            }
+        }
+        assertTrue(wrong.isEmpty(), wrong.joinToString("\n"))
+    }
+
     private class MovableMarketPrice(
         price: Double,
     ) : MarketPriceServiceFacade(SettingsRepositoryMock()) {
@@ -656,6 +727,7 @@ class CreateOfferPricePresenterTest : PlatformPresentationKoinTestBase() {
         val empty = "mobile.validation.valueCannotBeEmpty".i18n()
         val tooLow = "mobile.bisqEasy.tradeWizard.price.tradePrice.type.percentage.validation.shouldBeGreaterThanMarketPrice".i18n()
         val tooHigh = "mobile.bisqEasy.tradeWizard.price.tradePrice.type.percentage.validation.shouldBeLessThanMarketPrice".i18n()
+        val invalid = "mobile.validation.invalidPrice".i18n()
         val cases =
             listOf(
                 Triple("en", "105,000.00", null),
@@ -669,7 +741,8 @@ class CreateOfferPricePresenterTest : PlatformPresentationKoinTestBase() {
                 Triple("en", "0", tooLow),
                 Triple("en", "", empty),
                 Triple("en", "   ", empty),
-                Triple("en", "abc", empty),
+                Triple("en", "abc", invalid),
+                Triple("es", "105.0.00", invalid),
             )
         val wrong = mutableListOf<String>()
         for ((tag, input, expected) in cases) {
