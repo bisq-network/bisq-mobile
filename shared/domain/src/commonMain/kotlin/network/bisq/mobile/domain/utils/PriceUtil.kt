@@ -11,7 +11,6 @@ import network.bisq.mobile.data.replicated.offer.price.spec.MarketPriceSpecVO
 import network.bisq.mobile.data.replicated.offer.price.spec.PriceSpecVO
 import network.bisq.mobile.data.service.market_price.MarketPriceServiceFacade
 import network.bisq.mobile.domain.utils.MathUtils.roundTo
-import kotlin.math.pow
 
 object PriceUtil {
     /**
@@ -35,12 +34,8 @@ object PriceUtil {
      * @param priceQuote  The quote we want to compare to the market price
      * @return The percentage offset from the market price. Positive value means that quote is above market price.
      * Result is rounded to precision 4 (2 decimal places at percentage representation).
-     *
-     * Auto-correction note:
-     * If the raw ratio priceQuote/marketPrice falls outside [0.1, 10], we heuristically
-     * attempt a 10^n scale correction (n in [-4, +4]) only when BOTH quotes are for the
-     * same market (same base and quote codes). This protects against accidental extra scaling
-     * of user input while avoiding cross-market interference.
+     * The ratio is never rescaled: a price off by a power of ten must show as such so the
+     * range check rejects it.
      */
     fun getPercentageToMarketPrice(
         marketPrice: PriceQuoteVO,
@@ -60,33 +55,7 @@ object PriceUtil {
             throw IllegalArgumentException("Invalid price quote value: $priceQuoteDouble")
         }
 
-        // Compute raw ratio first
-        var ratio = priceQuoteDouble / marketPriceDouble
-
-        // If ratio is far from 1, try to auto-correct potential 10^n scale mismatches.
-        // We only attempt this when both quotes refer to the same market and currencies.
-        if (ratio > 10.0 || ratio < 0.1) {
-            val sameMarket =
-                marketPrice.market.baseCurrencyCode == priceQuote.market.baseCurrencyCode &&
-                    marketPrice.market.quoteCurrencyCode == priceQuote.market.quoteCurrencyCode
-            if (sameMarket) {
-                val downScales = (1..4).map { 1 / 10.0.pow(it) }.toDoubleArray()
-                val upScales = (1..4).map { 10.0.pow(it) }.toDoubleArray()
-                val candidates = doubleArrayOf(1.0) + downScales + upScales
-
-                var bestScore = kotlin.math.abs(ratio - 1.0)
-                for (scale in candidates) {
-                    val r = (priceQuoteDouble * scale) / marketPriceDouble
-                    val score = kotlin.math.abs(r - 1.0)
-                    if (score < bestScore) {
-                        bestScore = score
-                        ratio = r
-                    }
-                }
-                // ratio updated to the best candidate
-            }
-        }
-
+        val ratio = priceQuoteDouble / marketPriceDouble
         val res = ratio - 1
 
         // Ensure result is finite before rounding
