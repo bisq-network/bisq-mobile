@@ -6,8 +6,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
 import network.bisq.mobile.data.model.TradeReadStateMap
 import network.bisq.mobile.data.model.market.MarketPriceItem
+import network.bisq.mobile.data.model.offerbook.MarketListItem
+import network.bisq.mobile.data.replicated.common.currency.MarketVO
 import network.bisq.mobile.data.replicated.common.currency.MarketVOFactory
 import network.bisq.mobile.data.replicated.common.monetary.MonetaryVO
 import network.bisq.mobile.data.replicated.common.monetary.PriceQuoteVOFactory
@@ -53,6 +57,7 @@ import network.bisq.mobile.test.presentation.coroutines.PlatformPresentationKoin
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -479,6 +484,150 @@ class CreateOfferPricePresenterTest : PlatformPresentationKoinTestBase() {
             }
         }
         assertTrue(wrong.isEmpty(), wrong.joinToString("\n"))
+    }
+
+    /**
+     * The fixed price field shows the presenter's text. Rewriting it with the formatted price on
+     * every keystroke moves the caret and turns what the user types into another number, and a
+     * field that cannot become empty cannot be retyped.
+     */
+    @Test
+    fun onFixPriceChanged_keepsTheTypedText() {
+        val pricePresenter = makePresenterAtMarket100k()
+
+        for (typed in listOf("1", "10", "105", "1050", "10500", "105000", "105000,", "105000,5", "")) {
+            pricePresenter.onFixPriceChanged(typed, true)
+            assertEquals(typed, pricePresenter.formattedPrice.value, "after typing '$typed'")
+        }
+        assertFalse(pricePresenter.formattedPercentagePriceValid.value, "an empty field is not a price")
+
+        pricePresenter.onFixPriceChanged("105000,5", true)
+        val expected = with(PriceQuoteVOFactory) { fromPrice(105_000.5, MarketVOFactory.USD) }.value
+        assertEquals(expected, pricePresenter.priceQuote.value)
+        assertTrue(pricePresenter.formattedPercentagePriceValid.value)
+    }
+
+    /**
+     * Same for the percentage field: the typed text stays, the committed percentage follows it.
+     */
+    @Test
+    fun onPercentagePriceChanged_keepsTheTypedText() {
+        val pricePresenter = makePresenterAtMarket100k()
+
+        for (typed in listOf("1", "12", "12,", "12,5", "-", "-5", "")) {
+            pricePresenter.onPercentagePriceChanged(typed, true)
+            assertEquals(typed, pricePresenter.formattedPercentagePrice.value, "after typing '$typed'")
+        }
+
+        pricePresenter.onPercentagePriceChanged("12,5", true)
+        assertEquals(0.125, pricePresenter.percentagePriceValue, 1e-9)
+        val expected = with(PriceQuoteVOFactory) { fromPrice(112_500.0, MarketVOFactory.USD) }.value
+        assertEquals(expected, pricePresenter.priceQuote.value)
+    }
+
+    /**
+     * The error under the fixed price field belongs to the presenter: it must follow the price
+     * whoever changes it, not only the last keystroke.
+     */
+    @Test
+    fun fixedPriceError_followsTheCurrentPrice() {
+        val pricePresenter = makePresenterAtMarket100k()
+        val tooHigh = "mobile.bisqEasy.tradeWizard.price.tradePrice.type.percentage.validation.shouldBeLessThanMarketPrice".i18n()
+
+        pricePresenter.onFixPriceChanged("1050000", true)
+        assertEquals(tooHigh, pricePresenter.fixedPriceError.value)
+
+        pricePresenter.onFixPriceChanged("105000", true)
+        assertEquals(null, pricePresenter.fixedPriceError.value)
+
+        pricePresenter.onFixPriceChanged("1050000", true)
+        pricePresenter.onPercentagePriceChanged("5", true)
+        assertEquals(null, pricePresenter.fixedPriceError.value)
+    }
+
+    /**
+     * A market update must not replace a fixed price the user is still typing: an entry that is
+     * already out of range stays as typed and stays invalid.
+     */
+    @Test
+    fun marketUpdate_keepsAnOutOfRangeTypedPrice() =
+        runTest {
+            val market = MovableMarketPrice(100_000.0)
+            val pricePresenter = makePresenterOn(market)
+            pricePresenter.onSelectPriceType(CreateOfferCoordinator.PriceType.FIXED)
+            pricePresenter.onViewAttached()
+            advanceUntilIdle()
+
+            pricePresenter.onFixPriceChanged("494694", true)
+            market.moveTo(101_000.0)
+            advanceUntilIdle()
+
+            assertEquals("494694", pricePresenter.formattedPrice.value)
+            assertFalse(pricePresenter.formattedPercentagePriceValid.value)
+            assertTrue(pricePresenter.fixedPriceError.value != null)
+        }
+
+    /**
+     * A valid fixed price that a market move pushes out of range is still pulled back to the limit.
+     */
+    @Test
+    fun marketUpdate_clampsAValidPriceTheMarketMovedOutOfRange() =
+        runTest {
+            val market = MovableMarketPrice(100_000.0)
+            val pricePresenter = makePresenterOn(market)
+            pricePresenter.onSelectPriceType(CreateOfferCoordinator.PriceType.FIXED)
+            pricePresenter.onViewAttached()
+            advanceUntilIdle()
+
+            pricePresenter.onFixPriceChanged("149000", true)
+            assertTrue(pricePresenter.formattedPercentagePriceValid.value)
+            market.moveTo(90_000.0)
+            advanceUntilIdle()
+
+            assertEquals(0.5, pricePresenter.percentagePriceValue, 1e-9)
+            assertTrue(pricePresenter.formattedPercentagePriceValid.value)
+            assertEquals(null, pricePresenter.fixedPriceError.value)
+            val clamped = with(PriceQuoteVOFactory) { fromPrice(135_000.0, MarketVOFactory.USD) }.value
+            assertEquals(clamped, pricePresenter.priceQuote.value)
+        }
+
+    private class MovableMarketPrice(
+        price: Double,
+    ) : MarketPriceServiceFacade(SettingsRepositoryMock()) {
+        private var item = itemAt(price)
+
+        fun moveTo(price: Double) {
+            item = itemAt(price)
+            _selectedMarketPriceItem.value = item
+        }
+
+        override fun findMarketPriceItem(marketVO: MarketVO): MarketPriceItem? = item.takeIf { marketVO.quoteCurrencyCode == "USD" }
+
+        override fun findUSDMarketPriceItem(): MarketPriceItem = item
+
+        override fun refreshSelectedFormattedMarketPrice() {}
+
+        override fun selectMarket(marketListItem: MarketListItem): Result<Unit> = Result.success(Unit)
+
+        private fun itemAt(price: Double): MarketPriceItem {
+            val market = MarketVOFactory.USD
+            return MarketPriceItem(market, with(PriceQuoteVOFactory) { fromPrice(price, market) }, formattedPrice = "$price USD")
+        }
+    }
+
+    private fun makePresenterOn(marketPriceServiceFacade: MarketPriceServiceFacade): CreateOfferPricePresenter {
+        val marketUSD = MarketVOFactory.USD
+        val marketUSDItem = marketPriceServiceFacade.findMarketPriceItem(marketUSD)!!
+        val createOfferCoordinator = makeCreateOfferCoordinator(marketPriceServiceFacade)
+        createOfferCoordinator.createOfferModel =
+            CreateOfferCoordinator.CreateOfferModel().also { m ->
+                m.market = marketUSD
+                m.direction = DirectionEnum.SELL
+                val mp = MarketPriceSpecVO().getPriceQuoteVO(marketUSDItem)
+                m.priceQuote = mp
+                m.originalPriceQuote = mp
+            }
+        return makePricePresenter(makeMainPresenter(), marketPriceServiceFacade, createOfferCoordinator)
     }
 
     private fun makePresenterAtMarket100k(): CreateOfferPricePresenter {

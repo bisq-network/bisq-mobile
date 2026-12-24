@@ -45,6 +45,8 @@ class CreateOfferPricePresenter(
     private val _formattedPrice = MutableStateFlow("")
     val formattedPrice: StateFlow<String> = _formattedPrice.asStateFlow()
     private val _formattedPriceValid = MutableStateFlow(true)
+    private val _fixedPriceError = MutableStateFlow<String?>(null)
+    val fixedPriceError: StateFlow<String?> = _fixedPriceError.asStateFlow()
 
     private val _priceType = MutableStateFlow(PriceType.PERCENTAGE)
     val priceType: StateFlow<PriceType> = _priceType.asStateFlow()
@@ -107,31 +109,26 @@ class CreateOfferPricePresenter(
         }
     }
 
+    /**
+     * Recomputes the price against the new market price. A percentage keeps its validity, which
+     * does not depend on the market. A fixed price that was valid and that the move pushed out of
+     * range is pulled back to the nearest limit; one that was already invalid is being typed and
+     * is left as the user typed it.
+     */
     private fun revalidateCurrentPrices() {
         try {
-            val isCurrentlyValid = isValid(percentagePriceValue)
+            val wasValid = _formattedPercentagePriceValid.value
+            if (priceType.value == PriceType.PERCENTAGE) {
+                onPercentagePriceChanged(_formattedPercentagePrice.value, wasValid)
+                return
+            }
 
-            if (!isCurrentlyValid) {
-                // Auto-adjust to valid range
-                val adjustedPercentage = percentagePriceValue.coerceIn(-0.1, 0.5)
+            onFixPriceChanged(_formattedPrice.value, true)
+            if (wasValid && !isValid(percentagePriceValue)) {
+                val adjustedPercentage = percentagePriceValue.coerceIn(MIN_PERCENTAGE, MAX_PERCENTAGE)
                 log.i { "Auto-adjusting price from ${percentagePriceValue * 100}% to ${adjustedPercentage * 100}% due to market price change" }
-
-                // Reuse existing method to update both percentage and fixed price consistently
-                val adjustedPercentageString = PercentageFormatter.format(adjustedPercentage, false)
-                onPercentagePriceChanged(adjustedPercentageString, true)
-
+                onPercentagePriceChanged(PercentageFormatter.format(adjustedPercentage, false), true)
                 showSnackbar("mobile.bisqEasy.tradeWizard.price.adjustedDueToMarketChange".i18n(), type = SnackbarType.ERROR)
-            } else {
-                // Price is still valid, but we need to update the calculated values based on new market price
-                if (priceType.value == PriceType.PERCENTAGE) {
-                    // For percentage price, recalculate the fixed price with new market price
-                    val currentPercentageString = _formattedPercentagePrice.value
-                    onPercentagePriceChanged(currentPercentageString, true)
-                } else {
-                    // For fixed price, recalculate the percentage with new market price
-                    val currentFixedPriceString = _formattedPrice.value
-                    onFixPriceChanged(currentFixedPriceString, true)
-                }
             }
         } catch (e: Exception) {
             log.e(e) { "Failed to revalidate prices after market price change" }
@@ -153,9 +150,10 @@ class CreateOfferPricePresenter(
         value: String,
         isValid: Boolean,
     ) {
+        // The field shows exactly what was typed; only the parsed percentage is committed.
+        _formattedPercentagePrice.value = value
         try {
             percentagePriceValue = PercentageParser.parse(value)
-            _formattedPercentagePrice.value = PercentageFormatter.format(this.percentagePriceValue, false)
             val marketPriceQuote = createOfferCoordinator.getMostRecentPriceQuote(createOfferModel.market!!)
             priceQuote = PriceUtil.fromMarketPriceMarkup(marketPriceQuote, this.percentagePriceValue)
             _formattedPrice.value = PriceQuoteFormatter.format(priceQuote)
@@ -168,6 +166,7 @@ class CreateOfferPricePresenter(
 
         _formattedPercentagePriceValid.value = isValid
         _formattedPriceValid.value = isValid
+        if (isValid) _fixedPriceError.value = null
 
         if (isBuy.value) {
             updateHintText(percentagePriceValue)
@@ -178,6 +177,9 @@ class CreateOfferPricePresenter(
         value: String,
         isValid: Boolean,
     ) {
+        // The field shows exactly what was typed; only the parsed price is committed.
+        _formattedPrice.value = value
+        _fixedPriceError.value = fixedPriceInputError(value)
         try {
             // Validate input and market
             if (value.isBlank()) {
@@ -213,7 +215,6 @@ class CreateOfferPricePresenter(
 
             // Create price quote and calculate percentage
             priceQuote = PriceQuoteVOFactory.fromPrice(valueAsDouble, market)
-            _formattedPrice.value = PriceQuoteFormatter.format(priceQuote)
 
             val marketPriceQuote = createOfferCoordinator.getMostRecentPriceQuote(market)
             if (marketPriceQuote.value <= 0) {
