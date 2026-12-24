@@ -253,6 +253,26 @@ class CreateOfferPricePresenter(
         }
     }
 
+    /**
+     * The error shown under the fixed price field, or null when the entered price is acceptable.
+     * Parses like [onFixPriceChanged] so the field never judges a different number than the one
+     * committed.
+     */
+    fun fixedPriceInputError(value: String): String? {
+        val price = value.takeIf { it.isNotBlank() }?.let { PriceParser.parseOrNull(it) }
+        val percentage =
+            when {
+                price == null -> return "mobile.validation.valueCannotBeEmpty".i18n()
+                price <= 0.0 -> -1.0
+                else -> calculatePercentageForFixedValue(value)
+            }
+        return when {
+            percentage < MIN_PERCENTAGE -> "mobile.bisqEasy.tradeWizard.price.tradePrice.type.percentage.validation.shouldBeGreaterThanMarketPrice".i18n()
+            percentage > MAX_PERCENTAGE -> "mobile.bisqEasy.tradeWizard.price.tradePrice.type.percentage.validation.shouldBeLessThanMarketPrice".i18n()
+            else -> null
+        }
+    }
+
     fun calculatePercentageForFixedValue(value: String): Double {
         try {
             if (value.isBlank()) {
@@ -340,5 +360,10 @@ class CreateOfferPricePresenter(
         )
     }
 
-    private fun isValid(percentagePriceValue: Double): Boolean = percentagePriceValue >= -0.1 && percentagePriceValue <= 0.5
+    private fun isValid(percentagePriceValue: Double): Boolean = percentagePriceValue >= MIN_PERCENTAGE && percentagePriceValue <= MAX_PERCENTAGE
+
+    private companion object {
+        const val MIN_PERCENTAGE = -0.1
+        const val MAX_PERCENTAGE = 0.5
+    }
 }

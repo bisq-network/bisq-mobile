@@ -38,6 +38,7 @@ import network.bisq.mobile.domain.model.trade.TradeOutcomeFilter
 import network.bisq.mobile.domain.model.trade.TradeRoleFilter
 import network.bisq.mobile.domain.model.trade.TradeSort
 import network.bisq.mobile.domain.repository.TradeReadStateRepository
+import network.bisq.mobile.i18n.i18n
 import network.bisq.mobile.presentation.common.notification.ForegroundServiceController
 import network.bisq.mobile.presentation.common.notification.NotificationController
 import network.bisq.mobile.presentation.common.notification.model.NotificationConfig
@@ -49,6 +50,8 @@ import network.bisq.mobile.presentation.main.MainPresenter
 import network.bisq.mobile.presentation.offer.create_offer.price.CreateOfferPricePresenter
 import network.bisq.mobile.test.mocks.SettingsRepositoryMock
 import network.bisq.mobile.test.presentation.coroutines.PlatformPresentationKoinTestBase
+import java.util.Locale
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -269,7 +272,7 @@ class CreateOfferPricePresenterTest : PlatformPresentationKoinTestBase() {
     @Test
     fun onFixPriceChanged_outOfRange_setsInvalid_evenWhenTextFieldSaysValid() {
         val marketUSD = MarketVOFactory.USD
-        val marketPriceQuote = with(PriceQuoteVOFactory) { fromPrice(100_000_00L, marketUSD) }
+        val marketPriceQuote = with(PriceQuoteVOFactory) { fromPrice(100_000.0, marketUSD) }
         val marketUSDItem = MarketPriceItem(marketUSD, marketPriceQuote, formattedPrice = "100,000 USD")
         val prices = mapOf(marketUSD to marketUSDItem)
         val settingsRepo = SettingsRepositoryMock()
@@ -299,13 +302,45 @@ class CreateOfferPricePresenterTest : PlatformPresentationKoinTestBase() {
     }
 
     /**
+     * A fixed price off by a power of ten (a digit too many or too few) must be out of range,
+     * not passed off as close to the market price.
+     */
+    @Test
+    fun onFixPriceChanged_powerOfTenOff_setsInvalid() {
+        val marketUSD = MarketVOFactory.USD
+        val marketPriceQuote = with(PriceQuoteVOFactory) { fromPrice(100_000.0, marketUSD) }
+        val marketUSDItem = MarketPriceItem(marketUSD, marketPriceQuote, formattedPrice = "100,000 USD")
+        val marketPriceServiceFacade = FakeMarketPriceServiceFacade(SettingsRepositoryMock(), mapOf(marketUSD to marketUSDItem))
+        val createOfferCoordinator = makeCreateOfferCoordinator(marketPriceServiceFacade)
+        createOfferCoordinator.createOfferModel =
+            CreateOfferCoordinator.CreateOfferModel().also { m ->
+                m.market = marketUSD
+                m.direction = DirectionEnum.SELL
+                val mp = MarketPriceSpecVO().getPriceQuoteVO(marketUSDItem)
+                m.priceQuote = mp
+                m.originalPriceQuote = mp
+            }
+        val pricePresenter = makePricePresenter(makeMainPresenter(), marketPriceServiceFacade, createOfferCoordinator)
+
+        for (input in listOf("1050000", "10500000", "9500")) {
+            pricePresenter.onFixPriceChanged("105000", true)
+            assertTrue(pricePresenter.formattedPercentagePriceValid.value, "precondition: 105000 is valid")
+
+            pricePresenter.onFixPriceChanged(input, true)
+
+            assertFalse(pricePresenter.formattedPercentagePriceValid.value, "'$input' must be out of range")
+            assertFalse(abs(pricePresenter.percentagePriceValue) < 0.5, "'$input' shown as ${pricePresenter.percentagePriceValue}")
+        }
+    }
+
+    /**
      * When onFixPriceChanged receives a price within the allowed range,
      * formattedPercentagePriceValid should be true.
      */
     @Test
     fun onFixPriceChanged_withinRange_setsValid() {
         val marketUSD = MarketVOFactory.USD
-        val marketPriceQuote = with(PriceQuoteVOFactory) { fromPrice(100_000_00L, marketUSD) }
+        val marketPriceQuote = with(PriceQuoteVOFactory) { fromPrice(100_000.0, marketUSD) }
         val marketUSDItem = MarketPriceItem(marketUSD, marketPriceQuote, formattedPrice = "100,000 USD")
         val prices = mapOf(marketUSD to marketUSDItem)
         val settingsRepo = SettingsRepositoryMock()
@@ -337,7 +372,7 @@ class CreateOfferPricePresenterTest : PlatformPresentationKoinTestBase() {
     @Test
     fun onFixPriceChanged_tooFarBelowMarket_setsInvalid() {
         val marketUSD = MarketVOFactory.USD
-        val marketPriceQuote = with(PriceQuoteVOFactory) { fromPrice(100_000_00L, marketUSD) }
+        val marketPriceQuote = with(PriceQuoteVOFactory) { fromPrice(100_000.0, marketUSD) }
         val marketUSDItem = MarketPriceItem(marketUSD, marketPriceQuote, formattedPrice = "100,000 USD")
         val prices = mapOf(marketUSD to marketUSDItem)
         val settingsRepo = SettingsRepositoryMock()
@@ -369,7 +404,7 @@ class CreateOfferPricePresenterTest : PlatformPresentationKoinTestBase() {
     @Test
     fun onFixPriceChanged_blankInput_setsInvalid() {
         val marketUSD = MarketVOFactory.USD
-        val marketPriceQuote = with(PriceQuoteVOFactory) { fromPrice(100_000_00L, marketUSD) }
+        val marketPriceQuote = with(PriceQuoteVOFactory) { fromPrice(100_000.0, marketUSD) }
         val marketUSDItem = MarketPriceItem(marketUSD, marketPriceQuote, formattedPrice = "100,000 USD")
         val prices = mapOf(marketUSD to marketUSDItem)
         val settingsRepo = SettingsRepositoryMock()
@@ -391,5 +426,113 @@ class CreateOfferPricePresenterTest : PlatformPresentationKoinTestBase() {
         pricePresenter.onFixPriceChanged("", true)
 
         assertFalse(pricePresenter.formattedPercentagePriceValid.value)
+    }
+
+    /**
+     * A device in a comma-decimal language enters the fixed price the way it is formatted there.
+     * The committed price must be the one entered, not a power of ten off it.
+     */
+    @Test
+    fun onFixPriceChanged_commaDecimalLocale_commitsTheEnteredPrice() {
+        val wrong = mutableListOf<String>()
+        val cases =
+            listOf(
+                "en" to "105,000.00",
+                "en" to "105000.00",
+                "es" to "105.000,00",
+                "es" to "105000,00",
+                "de" to "105.000,00",
+                "de" to "105000,00",
+                "fr" to "105\u202F000,00",
+                "fr" to "105000,00",
+            )
+        for ((tag, input) in cases) {
+            val previous = Locale.getDefault()
+            Locale.setDefault(Locale.forLanguageTag(tag))
+            try {
+                val marketUSD = MarketVOFactory.USD
+                val marketPriceQuote = with(PriceQuoteVOFactory) { fromPrice(100_000.0, marketUSD) }
+                val marketUSDItem = MarketPriceItem(marketUSD, marketPriceQuote, formattedPrice = "100,000 USD")
+                val marketPriceServiceFacade = FakeMarketPriceServiceFacade(SettingsRepositoryMock(), mapOf(marketUSD to marketUSDItem))
+                val createOfferCoordinator = makeCreateOfferCoordinator(marketPriceServiceFacade)
+                createOfferCoordinator.createOfferModel =
+                    CreateOfferCoordinator.CreateOfferModel().also { m ->
+                        m.market = marketUSD
+                        m.direction = DirectionEnum.SELL
+                        val mp = MarketPriceSpecVO().getPriceQuoteVO(marketUSDItem)
+                        m.priceQuote = mp
+                        m.originalPriceQuote = mp
+                    }
+                val pricePresenter = makePricePresenter(makeMainPresenter(), marketPriceServiceFacade, createOfferCoordinator)
+
+                pricePresenter.onFixPriceChanged(input, true)
+
+                val expected = with(PriceQuoteVOFactory) { fromPrice(105_000.0, marketUSD) }.value
+                val committed = pricePresenter.priceQuote.value
+                val percentage = pricePresenter.percentagePriceValue
+                if (committed != expected || abs(percentage - 0.05) > 1e-9) {
+                    wrong += "[$tag] '$input' committed $committed (expected $expected) at ${percentage * 100}%, " +
+                        "valid=${pricePresenter.formattedPercentagePriceValid.value}"
+                }
+            } finally {
+                Locale.setDefault(previous)
+            }
+        }
+        assertTrue(wrong.isEmpty(), wrong.joinToString("\n"))
+    }
+
+    private fun makePresenterAtMarket100k(): CreateOfferPricePresenter {
+        val marketUSD = MarketVOFactory.USD
+        val marketPriceQuote = with(PriceQuoteVOFactory) { fromPrice(100_000.0, marketUSD) }
+        val marketUSDItem = MarketPriceItem(marketUSD, marketPriceQuote, formattedPrice = "100,000 USD")
+        val marketPriceServiceFacade = FakeMarketPriceServiceFacade(SettingsRepositoryMock(), mapOf(marketUSD to marketUSDItem))
+        val createOfferCoordinator = makeCreateOfferCoordinator(marketPriceServiceFacade)
+        createOfferCoordinator.createOfferModel =
+            CreateOfferCoordinator.CreateOfferModel().also { m ->
+                m.market = marketUSD
+                m.direction = DirectionEnum.SELL
+                val mp = MarketPriceSpecVO().getPriceQuoteVO(marketUSDItem)
+                m.priceQuote = mp
+                m.originalPriceQuote = mp
+            }
+        return makePricePresenter(makeMainPresenter(), marketPriceServiceFacade, createOfferCoordinator)
+    }
+
+    /**
+     * The fixed price field shows this error under the input. It must judge the same number the
+     * presenter commits, in any device language.
+     */
+    @Test
+    fun fixedPriceInputError_judgesTheEnteredPriceInAnyLanguage() {
+        val empty = "mobile.validation.valueCannotBeEmpty".i18n()
+        val tooLow = "mobile.bisqEasy.tradeWizard.price.tradePrice.type.percentage.validation.shouldBeGreaterThanMarketPrice".i18n()
+        val tooHigh = "mobile.bisqEasy.tradeWizard.price.tradePrice.type.percentage.validation.shouldBeLessThanMarketPrice".i18n()
+        val cases =
+            listOf(
+                Triple("en", "105,000.00", null),
+                Triple("en", "105\u00A0000,00", null),
+                Triple("es", "105.000,00", null),
+                Triple("de", "105000,50", null),
+                Triple("fr", "105\u202F000,00", null),
+                Triple("es", "10.500.000,00", tooHigh),
+                Triple("de", "1.050.000,00", tooHigh),
+                Triple("en", "9500", tooLow),
+                Triple("en", "0", tooLow),
+                Triple("en", "", empty),
+                Triple("en", "   ", empty),
+                Triple("en", "abc", empty),
+            )
+        val wrong = mutableListOf<String>()
+        for ((tag, input, expected) in cases) {
+            val previous = Locale.getDefault()
+            Locale.setDefault(Locale.forLanguageTag(tag))
+            try {
+                val actual = makePresenterAtMarket100k().fixedPriceInputError(input)
+                if (actual != expected) wrong += "[$tag] '$input' gave '$actual', expected '$expected'"
+            } finally {
+                Locale.setDefault(previous)
+            }
+        }
+        assertTrue(wrong.isEmpty(), wrong.joinToString("\n"))
     }
 }

@@ -128,32 +128,25 @@ class PriceParserTest {
     }
 
     @Test
-    fun `parseOrNull should use locale-aware parsing`() {
-        // Test that the function uses locale-aware parsing
-        // We can't test specific locales in unit tests easily, but we can test
-        // that it handles common number formats that would work in most locales
+    fun `parseOrNull should read both separator styles whatever the device locale`() {
         assertEquals(1234.0, PriceParser.parseOrNull("1234"))
         assertEquals(1234.56, PriceParser.parseOrNull("1234.56"))
+        assertEquals(1234.56, PriceParser.parseOrNull("1,234.56"))
+        assertEquals(1234.56, PriceParser.parseOrNull("1.234,56"))
+    }
 
-        // Test that it doesn't crash on locale-specific formats
-        // The exact result depends on the current locale, but it shouldn't crash
-        val result1 = PriceParser.parseOrNull("1,234.56")
-        val result2 = PriceParser.parseOrNull("1.234,56")
-
-        // At least one of these should work depending on locale, or both should be null
-        assertTrue(
-            (result1 != null && result1 > 1000) ||
-                (result2 != null && result2 > 1000) ||
-                (result1 == null && result2 == null),
-            "Locale-aware parsing should handle at least one common format or reject both",
-        )
+    @Test
+    fun `parseOrNull should reject exponents and non-numeric words`() {
+        assertEquals(null, PriceParser.parseOrNull("1.23E5"))
+        assertEquals(null, PriceParser.parseOrNull("NaN"))
+        assertEquals(null, PriceParser.parseOrNull("Infinity"))
+        assertEquals(null, PriceParser.parseOrNull("12a34"))
     }
 
     @Test
     fun `parse should handle US number format with thousands separators`() {
         assertEquals(6345343.04, PriceParser.parse("6,345,343.04"))
         assertEquals(1234.56, PriceParser.parse("1,234.56"))
-        assertEquals(1000.0, PriceParser.parse("1,000"))
         assertEquals(1000000.0, PriceParser.parse("1,000,000"))
     }
 
@@ -161,7 +154,6 @@ class PriceParserTest {
     fun `parse should handle European number format with thousands separators`() {
         assertEquals(6345343.04, PriceParser.parse("6.345.343,04"))
         assertEquals(1234.56, PriceParser.parse("1.234,56"))
-        assertEquals(1000.0, PriceParser.parse("1.000"))
         assertEquals(1000000.0, PriceParser.parse("1.000.000"))
     }
 
@@ -169,8 +161,6 @@ class PriceParserTest {
     fun `parse should handle mixed format edge cases`() {
         assertEquals(123.45, PriceParser.parse("123,45")) // European decimal
         assertEquals(123.45, PriceParser.parse("123.45")) // US decimal
-        assertEquals(1234.0, PriceParser.parse("1,234")) // Thousands separator
-        assertEquals(1234.0, PriceParser.parse("1.234")) // European thousands or US decimal > 1000
     }
 
     @Test

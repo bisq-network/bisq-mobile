@@ -91,12 +91,7 @@ fun CreateOfferPriceScreen() {
     val onFormattedPriceChange =
         remember {
             { it: String ->
-                fixedPriceError =
-                    if (it.toDoubleOrNullLocaleAware() == null) "mobile.validation.valueCannotBeEmpty".i18n() else null
-                if (fixedPriceError == null) {
-                    val parsedPercent = presenter.calculatePercentageForFixedValue(it) * 100
-                    fixedPriceError = validateFormattedPercentagePrice(parsedPercent)
-                }
+                fixedPriceError = presenter.fixedPriceInputError(it)
                 presenter.onFixPriceChanged(it, fixedPriceError == null)
             }
         }
