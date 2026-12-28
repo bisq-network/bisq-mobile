@@ -21,6 +21,7 @@ import network.bisq.mobile.domain.model.trade.TradeRoleFilter
 import network.bisq.mobile.domain.model.trade.TradeSort
 
 interface TradesServiceFacade : LifeCycleAware {
+    /** Trades not yet closed, including those that have ended: an ended trade stays here until the user closes it. */
     val openTradeItems: StateFlow<List<TradeItemPresentationModel>>
 
     /**
@@ -80,7 +81,7 @@ interface TradesServiceFacade : LifeCycleAware {
         accountData: String,
     ): Boolean
 
-    /** Unlike the other actions, Node also closes a finished trade, which has already left its open trades. */
+    /** Unlike the other actions, this one also acts on a trade that has ended; closing it moves it from the open trades to the closed trades. */
     suspend fun closeTrade(tradeId: String): Result<Unit>
 
     suspend fun sellerSendsPaymentAccount(

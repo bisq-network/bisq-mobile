@@ -134,8 +134,8 @@ class NodeTradesServiceFacade(
     // core fix for nasty crash on notifications
     override val openTradeItems: StateFlow<List<TradeItemPresentationModel>> = _openTradeItems.asStateFlow()
 
-    // Change tick bumped whenever a trade transitions into a final state. Consumers re-query
-    // `bisqEasyTradeService.closedTrades` via getClosedTradesPaginated (source of truth).
+    // Change tick bumped whenever a trade is closed and moves to `bisqEasyTradeService.closedTrades`.
+    // Consumers re-query it via getClosedTradesPaginated (source of truth).
     private val _closedTradesChangeTick = MutableStateFlow(0)
     override val closedTradesChangeTick: StateFlow<Int> = _closedTradesChangeTick.asStateFlow()
 
@@ -316,7 +316,7 @@ class NodeTradesServiceFacade(
     override suspend fun closeTrade(tradeId: String): Result<Unit> =
         withContext(Dispatchers.Default) {
             resultCatching {
-                // Not openTradeTarget: a finished trade has left openTradeItems but must still be closable.
+                // Not openTradeTarget: an ended trade refuses every other action but must still be closable.
                 val trade = bisqEasyTradeService.findOpenTrade(tradeId).getOrNull() ?: throw TradeNotFoundException(tradeId)
                 val channel = tradeChannel(tradeId)
                 val myUserProfile = channel.myUserIdentity.userProfile
@@ -790,17 +790,9 @@ class NodeTradesServiceFacade(
 
         val openTradeItem = TradeItemPresentationModelFactory.create(trade, channel, userProfileService, reputationService)
 
-        // The trade is already in a final state at the time we observe it (for example, on app
-        // restart when a previously closed trade is replayed). In this case we skip adding it to
-        // openTradeItems and skip installing the state observer below, since that observer would
-        // never fire (the state is already final and will not transition again). The closed-trade
-        // list is read directly from bisqEasyTradeService.closedTrades via getClosedTradesPaginated,
-        // so we only need to bump the tick to signal consumers to refresh their views.
-        val currentState = Mappings.BisqEasyTradeStateMapping.fromBisq2Model(trade.tradeState)
-        if (currentState.isFinalState) {
-            bumpClosedTradesTick()
-            return
-        }
+        // Trades in a final state stay listed: bisqEasyTradeService.trades only holds trades not yet
+        // closed, so one replayed here has ended but still needs its outcome shown and its Close
+        // button. Closing moves it to closedTrades and removes it from trades.
 
         // handleTradeAndChannelAdded is invoked twice per trade (once for the trade, once for the
         // associated channel — see the early-return log above). tradeItemsLock serializes the two
@@ -820,10 +812,6 @@ class NodeTradesServiceFacade(
                 val mappedState = Mappings.BisqEasyTradeStateMapping.fromBisq2Model(tradeState)
                 openTradeItem.bisqEasyTradeModel.setTradeState(mappedState)
                 openTradeItem.bisqEasyTradeModel.setTradeCompletedDate(trade.tradeCompletedDate.orElse(null))
-                if (mappedState.isFinalState) {
-                    _openTradeItems.update { list -> list.filter { it.tradeId != trade.id } }
-                    bumpClosedTradesTick()
-                }
             }
         val tradeModel = openTradeItem.bisqEasyTradeModel
         pins +=
@@ -858,6 +846,7 @@ class NodeTradesServiceFacade(
             _openTradeItems.update { it - item }
 
             unbindPinByTradeId(tradeId)
+            bumpClosedTradesTick()
         }
     }
 
@@ -884,11 +873,15 @@ class NodeTradesServiceFacade(
         }
     }
 
-    /** The open trade [tradeId] with its core trade and channel; a trade that is not open, finished included, is a [TradeNotFoundException]. */
+    /**
+     * The open trade [tradeId] with its core trade and channel; a trade that is not open is a [TradeNotFoundException].
+     * An ended trade stays listed until closed but counts as not open, so no action can reach its protocol.
+     */
     private fun openTradeTarget(tradeId: String): OpenTradeTarget {
         val item = findOpenTrade(tradeId) ?: throw TradeNotFoundException(tradeId)
         // An open item without its core trade or channel is an inconsistency, not a missing target.
         val trade = requireNotNull(bisqEasyTradeService.findOpenTrade(tradeId).getOrNull()) { "Trade must not be null" }
+        if (Mappings.BisqEasyTradeStateMapping.fromBisq2Model(trade.tradeState).isFinalState) throw TradeNotFoundException(tradeId)
         return OpenTradeTarget(item, tradeChannel(tradeId), trade)
     }
 

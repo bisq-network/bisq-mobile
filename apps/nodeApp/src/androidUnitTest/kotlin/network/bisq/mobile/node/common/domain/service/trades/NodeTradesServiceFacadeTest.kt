@@ -10,6 +10,7 @@ import bisq.chat.bisq_easy.offerbook.BisqEasyOfferbookChannelService
 import bisq.chat.bisq_easy.offerbook.BisqEasyOfferbookMessage
 import bisq.chat.bisq_easy.open_trades.BisqEasyOpenTradeChannelService
 import bisq.common.monetary.Monetary
+import bisq.common.observable.Observable
 import bisq.common.observable.collection.ObservableSet
 import bisq.contract.bisq_easy.BisqEasyContract
 import bisq.offer.bisq_easy.BisqEasyOffer
@@ -519,15 +520,15 @@ class NodeTradesServiceFacadeTest : NodeKoinIntegrationTestBase() {
         }
 
     @Test
-    fun `a finished trade that left the open trades can only be closed`() =
+    fun `an ended trade the node holds at activation is listed and can only be closed`() =
         runTest {
-            // Final states drop out of openTradeItems while the trade screen still offers Close.
+            // As after a restart: the node still holds a trade that ended but was never closed.
             val trade = givenOpenTrade(TRADE_ID, state = BisqEasyTradeState.BTC_CONFIRMED)
             trades.add(trade)
             facade.activate()
             try {
                 runCurrent()
-                assertTrue(facade.openTradeItems.value.isEmpty())
+                assertEquals(listOf(TRADE_ID), facade.openTradeItems.value.map { it.tradeId })
 
                 val actions: List<suspend () -> Result<Unit>> =
                     listOf(
@@ -549,6 +550,54 @@ class NodeTradesServiceFacadeTest : NodeKoinIntegrationTestBase() {
                 assertTrue(facade.closeTrade(TRADE_ID).isSuccess)
 
                 verify(exactly = 1) { bisqEasyTradeService.closeTrade(trade, any(), any()) }
+            } finally {
+                facade.deactivate()
+            }
+        }
+
+    @Test
+    fun `a trade that ends while listed stays listed and refuses other actions`() =
+        runTest {
+            val state = Observable(BisqEasyTradeState.INIT)
+            val trade = givenOpenTrade(TRADE_ID, stateObservable = state)
+            trades.add(trade)
+            facade.activate()
+            try {
+                runCurrent()
+                val listed = facade.openTradeItems.value.single()
+                val tickBefore = facade.closedTradesChangeTick.value
+
+                state.set(BisqEasyTradeState.CANCELLED)
+
+                // The same item stays listed and carries the outcome the trade screen shows.
+                assertSame(listed, facade.openTradeItems.value.single())
+                assertEquals(BisqEasyTradeStateEnum.CANCELLED, listed.bisqEasyTradeModel.tradeState.value)
+                assertEquals(tickBefore, facade.closedTradesChangeTick.value, "Ending a trade does not change the closed trades")
+                assertIs<TradeNotFoundException>(facade.cancelTrade(TRADE_ID).exceptionOrNull())
+                verify(exactly = 0) { bisqEasyTradeService.cancelTrade(any()) }
+                runCurrent()
+            } finally {
+                facade.deactivate()
+            }
+        }
+
+    @Test
+    fun `closing an ended trade removes it from the open trades and signals the closed trades`() =
+        runTest {
+            val trade = givenOpenTrade(TRADE_ID, state = BisqEasyTradeState.CANCELLED)
+            trades.add(trade)
+            facade.activate()
+            try {
+                runCurrent()
+                val tickBefore = facade.closedTradesChangeTick.value
+
+                // The core's closeTrade moves the trade from its trades to its closed trades.
+                every { bisqEasyTradeService.closeTrade(trade, any(), any()) } answers { trades.remove(trade) }
+                assertTrue(facade.closeTrade(TRADE_ID).isSuccess)
+
+                assertTrue(facade.openTradeItems.value.isEmpty())
+                assertEquals(tickBefore + 1, facade.closedTradesChangeTick.value)
+                runCurrent()
             } finally {
                 facade.deactivate()
             }
@@ -772,10 +821,12 @@ class NodeTradesServiceFacadeTest : NodeKoinIntegrationTestBase() {
         tradeId: String,
         formattedQuoteAmount: String = "",
         state: BisqEasyTradeState = BisqEasyTradeState.INIT,
+        stateObservable: Observable<BisqEasyTradeState> = Observable(state),
     ): BisqEasyTrade {
         val trade = mockk<BisqEasyTrade>(relaxed = true)
         every { trade.id } returns tradeId
-        every { trade.tradeState } returns state
+        every { trade.tradeState } answers { stateObservable.get() }
+        every { trade.tradeStateObservable() } returns stateObservable
         every { bisqEasyTradeService.findOpenTrade(tradeId) } returns Optional.of(trade)
         val channel = mockk<Bisq2BisqEasyOpenTradeChannel>(relaxed = true)
         every { channel.tradeId } returns tradeId
@@ -783,8 +834,11 @@ class NodeTradesServiceFacadeTest : NodeKoinIntegrationTestBase() {
         val item = mockk<TradeItemPresentationModel>(relaxed = true)
         every { item.tradeId } returns tradeId
         every { item.formattedQuoteAmount } returns formattedQuoteAmount
-        // A real state flow: the tracked-action stall watch reads it after a successful step.
-        every { item.bisqEasyTradeModel.tradeState } returns MutableStateFlow(BisqEasyTradeStateEnum.INIT)
+        // A real state flow the facade's setter writes to: the tracked-action stall watch reads it after a
+        // successful step, and the trade screen reads it for an ended trade's outcome.
+        val modelState = MutableStateFlow(Mappings.BisqEasyTradeStateMapping.fromBisq2Model(stateObservable.get()))
+        every { item.bisqEasyTradeModel.tradeState } returns modelState
+        every { item.bisqEasyTradeModel.setTradeState(any()) } answers { modelState.value = firstArg() }
         every { TradeItemPresentationModelFactory.create(trade, channel, any(), any()) } returns item
         return trade
     }
