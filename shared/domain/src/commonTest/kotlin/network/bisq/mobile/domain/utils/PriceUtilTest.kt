@@ -203,18 +203,37 @@ class PriceUtilTest {
     }
 
     @Test
-    fun `getPercentageToMarketPrice should auto-correct 10^n scale mismatch`() {
-        // Same market
-        val marketPrice = createTestPriceQuote(980503482)
-        // Erroneously scaled by 100x (observed in the report)
-        val misScaledPriceQuote = createTestPriceQuote(99177870000)
-        val result = PriceUtil.getPercentageToMarketPrice(marketPrice, misScaledPriceQuote)
-        // Should still yield ~1.15%
-        assertEquals(0.0115, result, 0.0001)
+    fun `getPercentageToMarketPrice should not rescale a price 100 times the market`() {
+        val marketPrice = createTestPriceQuote(1_000_000_000) // 100,000 USD
+        val priceQuote = createTestPriceQuote(105_000_000_000) // 10,500,000 USD
+
+        val result = PriceUtil.getPercentageToMarketPrice(marketPrice, priceQuote)
+
+        assertEquals(104.0, result, 0.0001)
     }
 
     @Test
-    fun `getPercentageToMarketPrice should NOT auto-correct across different markets`() {
+    fun `getPercentageToMarketPrice should not rescale a price one digit too many`() {
+        val marketPrice = createTestPriceQuote(1_000_000_000) // 100,000 USD
+        val priceQuote = createTestPriceQuote(10_500_000_000) // 1,050,000 USD
+
+        val result = PriceUtil.getPercentageToMarketPrice(marketPrice, priceQuote)
+
+        assertEquals(9.5, result, 0.0001)
+    }
+
+    @Test
+    fun `getPercentageToMarketPrice should not rescale a price one digit short`() {
+        val marketPrice = createTestPriceQuote(1_000_000_000) // 100,000 USD
+        val priceQuote = createTestPriceQuote(95_000_000) // 9,500 USD
+
+        val result = PriceUtil.getPercentageToMarketPrice(marketPrice, priceQuote)
+
+        assertEquals(-0.905, result, 0.0001)
+    }
+
+    @Test
+    fun `getPercentageToMarketPrice should return the raw ratio across different markets`() {
         // Market A: BTC/USD
         val usdMarket = createTestMarket()
         val marketPrice = createTestPriceQuote(980503482, usdMarket)
