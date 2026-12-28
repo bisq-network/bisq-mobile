@@ -564,11 +564,14 @@ class NodeTradesServiceFacadeTest : NodeKoinIntegrationTestBase() {
             facade.activate()
             try {
                 runCurrent()
+                val listed = facade.openTradeItems.value.single()
                 val tickBefore = facade.closedTradesChangeTick.value
 
                 state.set(BisqEasyTradeState.CANCELLED)
 
-                assertEquals(listOf(TRADE_ID), facade.openTradeItems.value.map { it.tradeId })
+                // The same item stays listed and carries the outcome the trade screen shows.
+                assertSame(listed, facade.openTradeItems.value.single())
+                assertEquals(BisqEasyTradeStateEnum.CANCELLED, listed.bisqEasyTradeModel.tradeState.value)
                 assertEquals(tickBefore, facade.closedTradesChangeTick.value, "Ending a trade does not change the closed trades")
                 assertIs<TradeNotFoundException>(facade.cancelTrade(TRADE_ID).exceptionOrNull())
                 verify(exactly = 0) { bisqEasyTradeService.cancelTrade(any()) }
@@ -831,8 +834,11 @@ class NodeTradesServiceFacadeTest : NodeKoinIntegrationTestBase() {
         val item = mockk<TradeItemPresentationModel>(relaxed = true)
         every { item.tradeId } returns tradeId
         every { item.formattedQuoteAmount } returns formattedQuoteAmount
-        // A real state flow: the tracked-action stall watch reads it after a successful step.
-        every { item.bisqEasyTradeModel.tradeState } returns MutableStateFlow(BisqEasyTradeStateEnum.INIT)
+        // A real state flow the facade's setter writes to: the tracked-action stall watch reads it after a
+        // successful step, and the trade screen reads it for an ended trade's outcome.
+        val modelState = MutableStateFlow(Mappings.BisqEasyTradeStateMapping.fromBisq2Model(stateObservable.get()))
+        every { item.bisqEasyTradeModel.tradeState } returns modelState
+        every { item.bisqEasyTradeModel.setTradeState(any()) } answers { modelState.value = firstArg() }
         every { TradeItemPresentationModelFactory.create(trade, channel, any(), any()) } returns item
         return trade
     }
