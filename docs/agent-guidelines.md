@@ -57,6 +57,8 @@ Every change touching the following gets an explicit compatibility and security 
 
 When given feedback prefixed with `reviewer claims:`, treat each claim as a hypothesis. Inspect the code, decide whether it is correct, partially correct, obsolete, already fixed, or duplicated. Fix the underlying issue rather than mechanically applying the reviewer's proposed patch, keep one logical change per valid claim, and explain in the reply why an invalid claim does not apply. Stop once all claims are evaluated.
 
+When a review round on a bugfix branch adds work beyond what the branch set out to fix, the default is a follow-up issue draft (from the repo's issue templates), not another commit on the branch. The exceptions are a trivial solution (a few lines, no new behaviour or tests to design) or the maintainer saying otherwise. In the reply, list what went to follow-up drafts so the scope decision stays visible.
+
 ## Internationalization
 
 Add or change strings only in the English base file `mobile.properties`. Never hand-edit translated locale files; translations are produced by an automated process. See [translations.md](translations.md).
