@@ -16,6 +16,7 @@ import network.bisq.mobile.presentation.main.MainPresenter
 import network.bisq.mobile.test.presentation.coroutines.PresentationKoinTestBase
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -23,12 +24,14 @@ import kotlin.test.assertTrue
 class ShutdownDialogPresenterTest : PresentationKoinTestBase() {
     private lateinit var mainPresenter: MainPresenter
     private val openTradeItems = MutableStateFlow<List<TradeItemPresentationModel>>(emptyList())
+    private val openTradesSynced = MutableStateFlow(true)
     private lateinit var coordinator: ShutdownCoordinator
 
     override fun onKoinReady() {
         mainPresenter = mockk(relaxed = true)
         val tradesServiceFacade = mockk<TradesServiceFacade>(relaxed = true)
         every { tradesServiceFacade.openTradeItems } returns openTradeItems
+        every { tradesServiceFacade.openTradesSynced } returns openTradesSynced
         val pushNotificationServiceFacade = mockk<PushNotificationServiceFacade>(relaxed = true)
         every { pushNotificationServiceFacade.isPushNotificationsEnabled } returns MutableStateFlow(false)
         every { pushNotificationServiceFacade.isDeviceRegistered } returns MutableStateFlow(false)
@@ -51,7 +54,7 @@ class ShutdownDialogPresenterTest : PresentationKoinTestBase() {
         runTest {
             val presenter = createAttachedPresenter()
 
-            assertNull(presenter.uiState.value.activeTradeCountToConfirm)
+            assertFalse(presenter.uiState.value.isConfirming)
             assertEquals(false, presenter.uiState.value.isShuttingDown)
         }
 
@@ -64,8 +67,23 @@ class ShutdownDialogPresenterTest : PresentationKoinTestBase() {
             coordinator.requestShutdown()
             advanceUntilIdle()
 
-            assertEquals(3, presenter.uiState.value.activeTradeCountToConfirm)
+            assertTrue(presenter.uiState.value.isConfirming)
+            assertEquals(3, presenter.uiState.value.activeTradeCount)
             assertEquals(AppVariant.CONNECT, presenter.uiState.value.appVariant)
+            verify(exactly = 0) { mainPresenter.onTerminateApp() }
+        }
+
+    @Test
+    fun `when the open trades have not loaded yet then the dialog asks without a count`() =
+        runTest {
+            openTradesSynced.value = false
+            val presenter = createAttachedPresenter()
+
+            coordinator.requestShutdown()
+            advanceUntilIdle()
+
+            assertTrue(presenter.uiState.value.isConfirming)
+            assertNull(presenter.uiState.value.activeTradeCount)
             verify(exactly = 0) { mainPresenter.onTerminateApp() }
         }
 
@@ -80,7 +98,7 @@ class ShutdownDialogPresenterTest : PresentationKoinTestBase() {
             presenter.onAction(ShutdownDialogUiAction.OnShutdownClick)
             advanceUntilIdle()
 
-            assertNull(presenter.uiState.value.activeTradeCountToConfirm)
+            assertFalse(presenter.uiState.value.isConfirming)
             assertTrue(presenter.uiState.value.isShuttingDown)
             verify(exactly = 1) { mainPresenter.onTerminateApp() }
         }
@@ -96,7 +114,7 @@ class ShutdownDialogPresenterTest : PresentationKoinTestBase() {
             presenter.onAction(ShutdownDialogUiAction.OnKeepRunningClick)
             advanceUntilIdle()
 
-            assertNull(presenter.uiState.value.activeTradeCountToConfirm)
+            assertFalse(presenter.uiState.value.isConfirming)
             assertEquals(false, presenter.uiState.value.isShuttingDown)
             verify(exactly = 0) { mainPresenter.onTerminateApp() }
         }

@@ -46,7 +46,8 @@ class ShutdownDialogPresenter(
     private fun ShutdownState.toUiState(): ShutdownDialogUiState =
         ShutdownDialogUiState(
             appVariant = appVariant,
-            activeTradeCountToConfirm = (this as? ShutdownState.ConfirmationRequested)?.activeTradeCount,
+            isConfirming = this is ShutdownState.ConfirmationRequested,
+            activeTradeCount = (this as? ShutdownState.ConfirmationRequested)?.activeTradeCount,
             isShuttingDown = this == ShutdownState.ShuttingDown,
         )
 }

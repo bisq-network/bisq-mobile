@@ -65,7 +65,7 @@ class NotificationControllerImplTest {
         val shadow = Shadows.shadowOf(pendingIntent)
         assertTrue(shadow.isActivity, "must go through the activity, Android 12+ blocks trampolines")
         assertTrue(shadow.isImmutable)
-        assertEquals(ShutdownIntent.ACTION, shadow.savedIntent.action)
+        assertTrue(ShutdownIntent.isShutdownRequest(shadow.savedIntent), "must carry the app's shut down token")
         assertEquals(Application::class.java.name, shadow.savedIntent.component?.className)
     }
 

@@ -28,21 +28,25 @@ fun ShutdownDialogContent(
     uiState: ShutdownDialogUiState,
     onAction: (ShutdownDialogUiAction) -> Unit,
 ) {
-    val activeTradeCount = uiState.activeTradeCountToConfirm
     when {
         uiState.isShuttingDown -> ShuttingDownDialog()
-        activeTradeCount != null -> ShutdownConfirmation(uiState.appVariant, activeTradeCount, onAction)
+        uiState.isConfirming -> ShutdownConfirmation(uiState.appVariant, uiState.activeTradeCount, onAction)
     }
 }
 
 @Composable
 private fun ShutdownConfirmation(
     appVariant: AppVariant,
-    activeTradeCount: Int,
+    activeTradeCount: Int?,
     onAction: (ShutdownDialogUiAction) -> Unit,
 ) {
     val variantKey = if (appVariant == AppVariant.NODE) "node" else "connect"
-    val message = "mobile.shutdown.confirm.body.$variantKey".i18nPlural(activeTradeCount)
+    val message =
+        if (activeTradeCount == null) {
+            "mobile.shutdown.confirm.body.loading.$variantKey".i18n()
+        } else {
+            "mobile.shutdown.confirm.body.$variantKey".i18nPlural(activeTradeCount)
+        }
     // Keeping the app running is the safe choice, so it takes the primary button; tapping outside
     // the dialog keeps it running too.
     ConfirmationDialog(
@@ -78,7 +82,7 @@ private fun ShuttingDownDialog() {
 private fun ShutdownConfirmationNodePreview() {
     BisqTheme.Preview {
         ShutdownDialogContent(
-            uiState = ShutdownDialogUiState(appVariant = AppVariant.NODE, activeTradeCountToConfirm = 2),
+            uiState = ShutdownDialogUiState(appVariant = AppVariant.NODE, isConfirming = true, activeTradeCount = 2),
             onAction = {},
         )
     }
@@ -90,7 +94,19 @@ private fun ShutdownConfirmationNodePreview() {
 private fun ShutdownConfirmationConnectSingleTradePreview() {
     BisqTheme.Preview {
         ShutdownDialogContent(
-            uiState = ShutdownDialogUiState(appVariant = AppVariant.CONNECT, activeTradeCountToConfirm = 1),
+            uiState = ShutdownDialogUiState(appVariant = AppVariant.CONNECT, isConfirming = true, activeTradeCount = 1),
+            onAction = {},
+        )
+    }
+}
+
+@ExcludeFromCoverage
+@Preview
+@Composable
+private fun ShutdownConfirmationTradesLoadingPreview() {
+    BisqTheme.Preview {
+        ShutdownDialogContent(
+            uiState = ShutdownDialogUiState(appVariant = AppVariant.NODE, isConfirming = true),
             onAction = {},
         )
     }

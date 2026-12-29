@@ -16,11 +16,26 @@ import kotlin.test.assertTrue
 class ShutdownIntentTest {
     private val context: Application = ApplicationProvider.getApplicationContext()
 
-    @Test
-    fun `an intent with the shut down action is a shutdown request`() {
-        val intent = Intent(context, Application::class.java).setAction(ShutdownIntent.ACTION)
+    private fun appIntent() = Intent(context, Application::class.java)
 
-        assertTrue(ShutdownIntent.isShutdownRequest(intent))
+    @Test
+    fun `an intent the app marked as a shut down request is one`() {
+        assertTrue(ShutdownIntent.isShutdownRequest(ShutdownIntent.markAsRequest(appIntent())))
+    }
+
+    /** The main activity is exported, so any app can send it this action. */
+    @Test
+    fun `the shut down action alone is not a request`() {
+        val forged = appIntent().setAction(ShutdownIntent.ACTION)
+
+        assertFalse(ShutdownIntent.isShutdownRequest(forged))
+    }
+
+    @Test
+    fun `the shut down action with a guessed token is not a request`() {
+        val forged = appIntent().setAction(ShutdownIntent.ACTION).putExtra(ShutdownIntent.EXTRA_TOKEN, "guess")
+
+        assertFalse(ShutdownIntent.isShutdownRequest(forged))
     }
 
     @Test
@@ -31,14 +46,22 @@ class ShutdownIntentTest {
     }
 
     @Test
-    fun `consuming a shutdown request strips the action so it does not fire again`() {
-        val intent = Intent(context, Application::class.java).setAction(ShutdownIntent.ACTION)
+    fun `consuming a request strips the action and the token so it does not fire again`() {
+        val intent = ShutdownIntent.markAsRequest(appIntent())
 
         val consumed = ShutdownIntent.consume(intent)
 
         assertNull(consumed.action)
+        assertFalse(consumed.hasExtra(ShutdownIntent.EXTRA_TOKEN))
         assertFalse(ShutdownIntent.isShutdownRequest(consumed))
         assertEquals(ShutdownIntent.ACTION, intent.action, "the original intent is left untouched")
+    }
+
+    @Test
+    fun `consuming a forged request strips it too`() {
+        val forged = appIntent().setAction(ShutdownIntent.ACTION)
+
+        assertNull(ShutdownIntent.consume(forged).action)
     }
 
     @Test

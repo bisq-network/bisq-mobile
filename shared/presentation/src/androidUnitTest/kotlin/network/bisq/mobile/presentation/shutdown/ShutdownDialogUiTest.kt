@@ -29,7 +29,7 @@ class ShutdownDialogUiTest : BisqComposeUiTestBase() {
 
     @Test
     fun when_node_has_one_active_trade_then_shows_singular_node_copy() {
-        setDialog(ShutdownDialogUiState(appVariant = AppVariant.NODE, activeTradeCountToConfirm = 1))
+        setDialog(ShutdownDialogUiState(appVariant = AppVariant.NODE, isConfirming = true, activeTradeCount = 1))
 
         composeTestRule.onNodeWithText("mobile.shutdown.confirm.title.node".i18n()).assertIsDisplayed()
         composeTestRule.onNodeWithText("mobile.shutdown.confirm.body.node".i18nPlural(1)).assertIsDisplayed()
@@ -37,14 +37,14 @@ class ShutdownDialogUiTest : BisqComposeUiTestBase() {
 
     @Test
     fun when_node_has_several_active_trades_then_shows_plural_node_copy() {
-        setDialog(ShutdownDialogUiState(appVariant = AppVariant.NODE, activeTradeCountToConfirm = 3))
+        setDialog(ShutdownDialogUiState(appVariant = AppVariant.NODE, isConfirming = true, activeTradeCount = 3))
 
         composeTestRule.onNodeWithText("mobile.shutdown.confirm.body.node".i18nPlural(3)).assertIsDisplayed()
     }
 
     @Test
     fun when_connect_has_several_active_trades_then_shows_plural_connect_copy() {
-        setDialog(ShutdownDialogUiState(appVariant = AppVariant.CONNECT, activeTradeCountToConfirm = 2))
+        setDialog(ShutdownDialogUiState(appVariant = AppVariant.CONNECT, isConfirming = true, activeTradeCount = 2))
 
         composeTestRule.onNodeWithText("mobile.shutdown.confirm.title.connect".i18n()).assertIsDisplayed()
         composeTestRule.onNodeWithText("mobile.shutdown.confirm.body.connect".i18nPlural(2)).assertIsDisplayed()
@@ -52,14 +52,30 @@ class ShutdownDialogUiTest : BisqComposeUiTestBase() {
 
     @Test
     fun when_connect_has_one_active_trade_then_shows_singular_connect_copy() {
-        setDialog(ShutdownDialogUiState(appVariant = AppVariant.CONNECT, activeTradeCountToConfirm = 1))
+        setDialog(ShutdownDialogUiState(appVariant = AppVariant.CONNECT, isConfirming = true, activeTradeCount = 1))
 
         composeTestRule.onNodeWithText("mobile.shutdown.confirm.body.connect".i18nPlural(1)).assertIsDisplayed()
     }
 
     @Test
+    fun when_node_trades_have_not_loaded_then_shows_node_loading_copy() {
+        setDialog(ShutdownDialogUiState(appVariant = AppVariant.NODE, isConfirming = true))
+
+        composeTestRule.onNodeWithText("mobile.shutdown.confirm.title.node".i18n()).assertIsDisplayed()
+        composeTestRule.onNodeWithText("mobile.shutdown.confirm.body.loading.node".i18n()).assertIsDisplayed()
+    }
+
+    @Test
+    fun when_connect_trades_have_not_loaded_then_shows_connect_loading_copy() {
+        setDialog(ShutdownDialogUiState(appVariant = AppVariant.CONNECT, isConfirming = true))
+
+        composeTestRule.onNodeWithText("mobile.shutdown.confirm.title.connect".i18n()).assertIsDisplayed()
+        composeTestRule.onNodeWithText("mobile.shutdown.confirm.body.loading.connect".i18n()).assertIsDisplayed()
+    }
+
+    @Test
     fun when_shut_down_clicked_then_dispatches_shutdown() {
-        setDialog(ShutdownDialogUiState(appVariant = AppVariant.NODE, activeTradeCountToConfirm = 1))
+        setDialog(ShutdownDialogUiState(appVariant = AppVariant.NODE, isConfirming = true, activeTradeCount = 1))
 
         composeTestRule.onNodeWithText("mobile.shutdown.confirm.shutdown".i18n()).performClick()
 
@@ -68,7 +84,7 @@ class ShutdownDialogUiTest : BisqComposeUiTestBase() {
 
     @Test
     fun when_keep_running_clicked_then_dispatches_keep_running() {
-        setDialog(ShutdownDialogUiState(appVariant = AppVariant.NODE, activeTradeCountToConfirm = 1))
+        setDialog(ShutdownDialogUiState(appVariant = AppVariant.NODE, isConfirming = true, activeTradeCount = 1))
 
         composeTestRule.onNodeWithText("mobile.shutdown.confirm.keepRunning".i18n()).performClick()
 

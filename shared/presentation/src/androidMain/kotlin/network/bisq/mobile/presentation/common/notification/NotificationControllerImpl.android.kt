@@ -177,8 +177,7 @@ class NotificationControllerImpl(
 
     fun createShutdownPendingIntent(): PendingIntent {
         val intent =
-            Intent(context, activityClassForIntents).apply {
-                action = ShutdownIntent.ACTION
+            ShutdownIntent.markAsRequest(Intent(context, activityClassForIntents)).apply {
                 flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             }
         return PendingIntent.getActivity(

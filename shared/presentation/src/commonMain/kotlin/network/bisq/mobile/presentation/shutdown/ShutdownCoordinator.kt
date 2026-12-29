@@ -12,7 +12,8 @@ sealed interface ShutdownState {
     data object Idle : ShutdownState
 
     data class ConfirmationRequested(
-        val activeTradeCount: Int,
+        /** Null while the open trades haven't loaded yet, so how many are active isn't known. */
+        val activeTradeCount: Int?,
     ) : ShutdownState
 
     data object ShuttingDown : ShutdownState
@@ -25,6 +26,9 @@ sealed interface ShutdownState {
  *
  * It doesn't ask while relayed push is on and the device is registered with the trusted node: the
  * node keeps running the trades and its pushes still arrive with the app shut down, so nothing is lost.
+ *
+ * Until the open trades have loaded, an empty list doesn't mean there are none, so it asks then too,
+ * without a count. Waiting for them instead could leave the request hanging while the node is unreachable.
  *
  * It only holds the decision. [ShutdownDialogPresenter] shows the confirmation and terminates the app
  * once the state reaches [ShutdownState.ShuttingDown], since terminating needs the current activity.
@@ -39,8 +43,10 @@ class ShutdownCoordinator(
     fun requestShutdown() {
         _state.update { current ->
             if (current != ShutdownState.Idle) return@update current
+            if (alertsSurviveShutdown()) return@update ShutdownState.ShuttingDown
+            if (!tradesServiceFacade.openTradesSynced.value) return@update ShutdownState.ConfirmationRequested(null)
             val activeTradeCount = countActiveTrades()
-            if (activeTradeCount == 0 || alertsSurviveShutdown()) {
+            if (activeTradeCount == 0) {
                 ShutdownState.ShuttingDown
             } else {
                 ShutdownState.ConfirmationRequested(activeTradeCount)

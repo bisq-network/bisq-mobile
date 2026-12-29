@@ -15,14 +15,39 @@ class ShutdownCoordinatorTest : PresentationKoinTestBase() {
     private val openTradeItems = MutableStateFlow<List<TradeItemPresentationModel>>(emptyList())
     private val pushEnabled = MutableStateFlow(false)
     private val deviceRegistered = MutableStateFlow(false)
+    private val openTradesSynced = MutableStateFlow(true)
 
     private fun createCoordinator(): ShutdownCoordinator {
         val tradesServiceFacade = mockk<TradesServiceFacade>(relaxed = true)
         every { tradesServiceFacade.openTradeItems } returns openTradeItems
+        every { tradesServiceFacade.openTradesSynced } returns openTradesSynced
         val pushNotificationServiceFacade = mockk<PushNotificationServiceFacade>(relaxed = true)
         every { pushNotificationServiceFacade.isPushNotificationsEnabled } returns pushEnabled
         every { pushNotificationServiceFacade.isDeviceRegistered } returns deviceRegistered
         return ShutdownCoordinator(tradesServiceFacade, pushNotificationServiceFacade)
+    }
+
+    /** Until the open trades have arrived an empty list says nothing, so the app can't know there is nothing to lose. */
+    @Test
+    fun `when the open trades have not loaded yet then confirmation is requested without a count`() {
+        openTradesSynced.value = false
+        val coordinator = createCoordinator()
+
+        coordinator.requestShutdown()
+
+        assertEquals(ShutdownState.ConfirmationRequested(activeTradeCount = null), coordinator.state.value)
+    }
+
+    @Test
+    fun `when the open trades have not loaded yet but alerts survive the shutdown then no confirmation is needed`() {
+        openTradesSynced.value = false
+        pushEnabled.value = true
+        deviceRegistered.value = true
+        val coordinator = createCoordinator()
+
+        coordinator.requestShutdown()
+
+        assertEquals(ShutdownState.ShuttingDown, coordinator.state.value)
     }
 
     @Test
