@@ -43,6 +43,8 @@ import network.bisq.mobile.presentation.settings.settings.SettingsPresenter
 import network.bisq.mobile.presentation.settings.support.SupportPresenter
 import network.bisq.mobile.presentation.settings.user_profile.IUserProfilePresenter
 import network.bisq.mobile.presentation.settings.user_profile.UserProfilePresenter
+import network.bisq.mobile.presentation.shutdown.ShutdownCoordinator
+import network.bisq.mobile.presentation.shutdown.ShutdownDialogPresenter
 import network.bisq.mobile.presentation.startup.create_profile.CreateProfilePresenter
 import network.bisq.mobile.presentation.startup.user_agreement.IAgreementPresenter
 import network.bisq.mobile.presentation.startup.user_agreement.UserAgreementPresenter
@@ -83,6 +85,8 @@ val presentationModule =
 
         factory<NetworkStatusBannerPresenter> { NetworkStatusBannerPresenter(get(), get()) }
         factory<AlertNotificationBannerPresenter> { AlertNotificationBannerPresenter(get(), get(), get()) }
+        single { ShutdownCoordinator(get()) }
+        factory { ShutdownDialogPresenter(get(), get(), get()) }
 
         factory { ResolveStartupDestinationUseCase(get(), get()) }
         factory<UserAgreementPresenter> {
@@ -97,7 +101,7 @@ val presentationModule =
 
         factory<ReputationPresenter> { ReputationPresenter(get(), get()) }
 
-        factory<SupportPresenter> { SupportPresenter(get(), get(), get(), get()) }
+        factory<SupportPresenter> { SupportPresenter(get(), get(), get(), get(), get()) }
 
         factory<ResourcesPresenter> { ResourcesPresenter(get(), get(), get()) }
 

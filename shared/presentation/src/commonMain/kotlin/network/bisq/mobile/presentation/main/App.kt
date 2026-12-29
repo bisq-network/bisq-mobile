@@ -47,6 +47,8 @@ import network.bisq.mobile.presentation.common.ui.network_banner.NetworkStatusBa
 import network.bisq.mobile.presentation.common.ui.theme.BisqTheme
 import network.bisq.mobile.presentation.common.ui.utils.ExcludeFromCoverage
 import network.bisq.mobile.presentation.common.ui.utils.RememberPresenterLifecycle
+import network.bisq.mobile.presentation.shutdown.ShutdownDialog
+import network.bisq.mobile.presentation.shutdown.ShutdownDialogPresenter
 import org.koin.compose.koinInject
 
 interface AppPresenter : ViewPresenter {
@@ -116,6 +118,8 @@ fun App(
     RememberPresenterLifecycle(presenter)
     val alertNotificationPresenter: AlertNotificationBannerPresenter = koinInject()
     RememberPresenterLifecycle(alertNotificationPresenter)
+    val shutdownDialogPresenter: ShutdownDialogPresenter = koinInject()
+    RememberPresenterLifecycle(shutdownDialogPresenter)
     val navigationManager: NavigationManager = koinInject()
     val globalUiManager: GlobalUiManager = koinInject()
 
@@ -196,6 +200,8 @@ fun App(
                 )
 
                 AlertNotificationDialog(alertNotificationPresenter)
+
+                ShutdownDialog(shutdownDialogPresenter)
 
                 // Global snackbar - displays app-wide snackbar notifications
                 BisqSnackbar(snackbarHostState = snackbarHostState)
