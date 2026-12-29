@@ -35,7 +35,7 @@ import org.robolectric.annotation.GraphicsMode
  * so text would never wrap and the button layout tests could not fail.
  */
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34])
+@Config(sdk = [34], qualifiers = "w400dp-h800dp-mdpi")
 class State4ContentUiTest : BisqComposeUiTestBase() {
     private lateinit var mockOnAction: (State4UiAction) -> Unit
 
