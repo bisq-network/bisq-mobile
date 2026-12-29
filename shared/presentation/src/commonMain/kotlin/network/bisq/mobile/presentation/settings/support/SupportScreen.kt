@@ -154,7 +154,7 @@ fun SupportScreen() {
                 )
                 BisqButton(
                     text = "mobile.support.connectivity.shutdown".i18n(),
-                    onClick = { presenter.onAction(SupportUiAction.OnTerminateApp) },
+                    onClick = { presenter.onAction(SupportUiAction.OnShutdownClick) },
                     type = BisqButtonType.Outline,
                 )
             }

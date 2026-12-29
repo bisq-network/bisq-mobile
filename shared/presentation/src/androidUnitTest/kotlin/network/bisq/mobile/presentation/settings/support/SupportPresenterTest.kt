@@ -129,7 +129,7 @@ class SupportPresenterTest : PresentationKoinTestBase() {
         runTest {
             val presenter = createAttachedPresenter(enabled = setOf(CommunitySegment.DISCUSSIONS))
 
-            presenter.onAction(SupportUiAction.OnTerminateApp)
+            presenter.onAction(SupportUiAction.OnShutdownClick)
             advanceUntilIdle()
 
             verify(exactly = 1) { shutdownCoordinator.requestShutdown() }

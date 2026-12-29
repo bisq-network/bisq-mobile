@@ -57,7 +57,7 @@ class SupportPresenter(
         when (action) {
             SupportUiAction.OnOpenSupportChannel -> navigateTo(NavRoute.SupportChannel)
             SupportUiAction.OnRestartApp -> restartApp()
-            SupportUiAction.OnTerminateApp -> shutdownCoordinator.requestShutdown()
+            SupportUiAction.OnShutdownClick -> shutdownCoordinator.requestShutdown()
         }
     }
 }
