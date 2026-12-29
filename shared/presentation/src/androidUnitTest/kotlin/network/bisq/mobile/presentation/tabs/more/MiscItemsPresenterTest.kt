@@ -173,7 +173,7 @@ class MiscItemsPresenterTest : PresentationKoinTestBase() {
             assertNotNull(contactsItem, "My Contacts row should be present when CONTACTS is live")
             assertEquals(CommunitySegment.CONTACTS.name, (contactsItem.route as NavRoute.CommunityHub).initialSegment)
 
-            presenter.onAction(MiscItemsUiAction.OnMenuItemClick(contactsItem.route))
+            presenter.onAction(contactsItem.action)
             advanceUntilIdle()
         }
 

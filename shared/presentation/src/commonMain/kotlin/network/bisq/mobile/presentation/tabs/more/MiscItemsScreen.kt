@@ -65,7 +65,7 @@ internal fun MiscItemsContent(
             uiState.sections.forEach { section ->
                 SectionHeader(title = section.title.resolve())
                 section.items.forEach { item ->
-                    ItemButton(item = item) { onAction(MiscItemsUiAction.OnMenuItemClick(item.route)) }
+                    ItemButton(item = item) { onAction(item.action) }
                     BisqGap.VHalf()
                 }
             }
