@@ -108,7 +108,7 @@ private fun ItemButton(
                 modifier = Modifier.size(20.dp),
             )
         },
-        rightIcon = { ArrowRightIcon() },
+        rightIcon = if (item.route != null) ({ ArrowRightIcon() }) else null,
         textAlign = TextAlign.Start,
         padding = PaddingValues(all = BisqUIConstants.ScreenPadding),
     )

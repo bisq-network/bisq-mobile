@@ -6,8 +6,10 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import network.bisq.mobile.client.common.presentation.navigation.ClientNavRoute
 import network.bisq.mobile.client.common.test_utils.ClientKoinIntegrationTestBase
 import network.bisq.mobile.client.shared.BuildConfig
+import network.bisq.mobile.domain.model.AppVariant
 import network.bisq.mobile.presentation.common.ui.navigation.NavRoute
 import network.bisq.mobile.presentation.main.MainPresenter
+import network.bisq.mobile.presentation.shutdown.ShutdownCoordinator
 import network.bisq.mobile.test.fixtures.testCommunityHubService
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -16,7 +18,7 @@ import kotlin.test.assertEquals
 class ClientMiscItemsPresenterTest : ClientKoinIntegrationTestBase() {
     private val mainPresenter: MainPresenter = mockk(relaxed = true)
 
-    private fun createPresenter() = ClientMiscItemsPresenter(testCommunityHubService(), mainPresenter)
+    private fun createPresenter() = ClientMiscItemsPresenter(testCommunityHubService(), mainPresenter, mockk<ShutdownCoordinator>(relaxed = true), AppVariant.CONNECT)
 
     @Test
     fun `the app section lists settings, trusted node, network and resources in that order`() =
@@ -31,7 +33,7 @@ class ClientMiscItemsPresenterTest : ClientKoinIntegrationTestBase() {
                     .items
                     .map { it.route }
             assertEquals(
-                listOf(NavRoute.Settings, ClientNavRoute.TrustedNodeSetupSettings, NavRoute.NetworkOverview, NavRoute.Resources),
+                listOf(NavRoute.Settings, ClientNavRoute.TrustedNodeSetupSettings, NavRoute.NetworkOverview, NavRoute.Resources, null),
                 appRoutes,
             )
             presenter.onViewUnattaching()
