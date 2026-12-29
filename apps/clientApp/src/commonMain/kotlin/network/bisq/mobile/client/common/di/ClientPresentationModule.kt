@@ -9,6 +9,7 @@ import network.bisq.mobile.client.settings.faqs.FaqClientPresenter
 import network.bisq.mobile.client.splash.ClientSplashPresenter
 import network.bisq.mobile.client.tabs.more.ClientMiscItemsPresenter
 import network.bisq.mobile.client.trusted_node_setup.TrustedNodeSetupPresenter
+import network.bisq.mobile.domain.model.AppVariant
 import network.bisq.mobile.presentation.common.ui.animation.AnimationSettings
 import network.bisq.mobile.presentation.common.ui.components.molecules.ITopBarPresenter
 import network.bisq.mobile.presentation.common.ui.components.molecules.TopBarPresenter
@@ -16,7 +17,6 @@ import network.bisq.mobile.presentation.community.CommunityHubPresenter
 import network.bisq.mobile.presentation.community.contacts.ContactsPresenter
 import network.bisq.mobile.presentation.community.messages.MessagesPresenter
 import network.bisq.mobile.presentation.community.public_chat.PublicChatPresenter
-import network.bisq.mobile.presentation.device_security.DeviceSecurityAppVariant
 import network.bisq.mobile.presentation.main.AppPresenter
 import network.bisq.mobile.presentation.main.MainPresenter
 import network.bisq.mobile.presentation.offerbook.OfferbookPresenter
@@ -28,7 +28,7 @@ import org.koin.dsl.module
 
 val clientPresentationModule =
     module {
-        single { DeviceSecurityAppVariant.CONNECT }
+        single { AppVariant.CONNECT }
 
         // Connect is a lightweight client with no embedded node, so don't use device-lock.
         single { AnimationSettings(get(), get(), applyDeviceLock = false) }

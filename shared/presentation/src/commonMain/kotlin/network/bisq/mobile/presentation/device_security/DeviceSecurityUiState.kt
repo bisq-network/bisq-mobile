@@ -1,10 +1,8 @@
 package network.bisq.mobile.presentation.device_security
 
+import network.bisq.mobile.domain.model.AppVariant
 import network.bisq.mobile.domain.model.PlatformType
 import network.bisq.mobile.domain.service.device_security.DeviceSecurityWording
-
-/** Which app renders the warning. Selects the body text; provided by each app's DI module. */
-enum class DeviceSecurityAppVariant { NODE, CONNECT }
 
 /** Where the sheet was opened from. */
 enum class DeviceSecurityOrigin { DASHBOARD, SETTINGS }
@@ -24,6 +22,6 @@ data class DeviceSecurityUiState(
     val isSuppressed: Boolean = false,
     val origin: DeviceSecurityOrigin = DeviceSecurityOrigin.DASHBOARD,
     val wording: DeviceSecurityWording = DeviceSecurityWording.FIRST_DETECTION,
-    val app: DeviceSecurityAppVariant = DeviceSecurityAppVariant.CONNECT,
+    val app: AppVariant = AppVariant.CONNECT,
     val platform: PlatformType = PlatformType.ANDROID,
 )

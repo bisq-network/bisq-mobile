@@ -29,6 +29,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import network.bisq.mobile.domain.model.AppVariant
 import network.bisq.mobile.domain.model.PlatformType
 import network.bisq.mobile.domain.service.device_security.DeviceSecurityWording
 import network.bisq.mobile.i18n.i18n
@@ -60,7 +61,7 @@ fun deviceSecurityCopy(uiState: DeviceSecurityUiState): DeviceSecurityCopy {
     val isIos = uiState.platform == PlatformType.IOS
     val body =
         when {
-            uiState.app == DeviceSecurityAppVariant.NODE -> "mobile.deviceSecurity.body.node.rooted"
+            uiState.app == AppVariant.NODE -> "mobile.deviceSecurity.body.node.rooted"
             isIos -> "mobile.deviceSecurity.body.connect.jailbroken"
             else -> "mobile.deviceSecurity.body.connect.rooted"
         }.i18n()
@@ -286,7 +287,7 @@ private fun DeviceSecurityWarningContent_NodeChangedPreview() {
                 deviceSecurityCopy(
                     DeviceSecurityUiState(
                         isSheetVisible = true,
-                        app = DeviceSecurityAppVariant.NODE,
+                        app = AppVariant.NODE,
                         wording = DeviceSecurityWording.CHANGED_SINCE_SETUP,
                     ),
                 ),

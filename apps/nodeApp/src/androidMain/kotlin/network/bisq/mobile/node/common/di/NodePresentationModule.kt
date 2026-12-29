@@ -1,5 +1,6 @@
 package network.bisq.mobile.node.common.di
 
+import network.bisq.mobile.domain.model.AppVariant
 import network.bisq.mobile.node.common.domain.logging.NodeLogFileProvider
 import network.bisq.mobile.node.main.NodeMainPresenter
 import network.bisq.mobile.node.network.presentation.connections.NodeNetworkConnectionsPresenter
@@ -24,7 +25,6 @@ import network.bisq.mobile.presentation.community.CommunityHubPresenter
 import network.bisq.mobile.presentation.community.contacts.ContactsPresenter
 import network.bisq.mobile.presentation.community.messages.MessagesPresenter
 import network.bisq.mobile.presentation.community.public_chat.PublicChatPresenter
-import network.bisq.mobile.presentation.device_security.DeviceSecurityAppVariant
 import network.bisq.mobile.presentation.main.AppPresenter
 import network.bisq.mobile.presentation.main.MainPresenter
 import network.bisq.mobile.presentation.offerbook.OfferbookPresenter
@@ -40,7 +40,7 @@ import org.koin.dsl.module
 
 val androidNodePresentationModule =
     module {
-        single { DeviceSecurityAppVariant.NODE }
+        single { AppVariant.NODE }
 
         single<ShareFileService> { AndroidShareFileService(androidContext()) }
 

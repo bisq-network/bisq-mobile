@@ -6,6 +6,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
 import network.bisq.mobile.data.model.DeviceSecurityBaseline
 import network.bisq.mobile.data.model.Settings
+import network.bisq.mobile.domain.model.AppVariant
 import network.bisq.mobile.domain.model.PlatformType
 import network.bisq.mobile.domain.service.device_security.DeviceIntegrity
 import network.bisq.mobile.domain.service.device_security.DeviceIntegrityProbe
@@ -39,7 +40,7 @@ class DeviceSecurityPresenterTest : PresentationKoinTestBase() {
     private fun createPresenter(
         integrity: DeviceIntegrity,
         settings: SettingsRepositoryMock = SettingsRepositoryMock(),
-        app: DeviceSecurityAppVariant = DeviceSecurityAppVariant.CONNECT,
+        app: AppVariant = AppVariant.CONNECT,
         platform: PlatformType = PlatformType.ANDROID,
         isDemo: Boolean = false,
     ): DeviceSecurityPresenter {
@@ -230,9 +231,9 @@ class DeviceSecurityPresenterTest : PresentationKoinTestBase() {
     @Test
     fun `the platform and app select the copy variant`() =
         runTest {
-            val presenter = createPresenter(DeviceIntegrity.ROOTED, app = DeviceSecurityAppVariant.CONNECT, platform = PlatformType.IOS)
+            val presenter = createPresenter(DeviceIntegrity.ROOTED, app = AppVariant.CONNECT, platform = PlatformType.IOS)
 
-            assertEquals(DeviceSecurityAppVariant.CONNECT, presenter.uiState.value.app)
+            assertEquals(AppVariant.CONNECT, presenter.uiState.value.app)
             assertEquals(PlatformType.IOS, presenter.uiState.value.platform)
         }
 }
