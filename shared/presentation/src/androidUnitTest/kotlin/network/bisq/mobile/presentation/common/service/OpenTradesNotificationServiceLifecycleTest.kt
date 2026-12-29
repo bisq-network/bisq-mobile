@@ -146,6 +146,35 @@ class OpenTradesNotificationServiceLifecycleTest : PresentationKoinTestBase() {
             verify(exactly = 1) { foregroundServiceController.refreshNotification() }
         }
 
+    /**
+     * Android 14+ lets the user swipe the foreground notification away, which also hides its shut down
+     * action. Coming back to the app puts it back.
+     */
+    @Test
+    fun `returning to the foreground re-posts the service notification`() =
+        runTest {
+            val isForeground = MutableStateFlow(false)
+            every { appForegroundController.isForeground } returns isForeground
+            val restartable =
+                OpenTradesNotificationService(
+                    notificationController = notificationController,
+                    foregroundServiceController = foregroundServiceController,
+                    tradesServiceFacade = tradesServiceFacade,
+                    tradeChatMessagesServiceFacade = mockk(relaxed = true),
+                    userProfileServiceFacade = userProfileServiceFacade,
+                    appForegroundController = appForegroundController,
+                    dispatcher = testDispatcher,
+                )
+            restartable.setKeepProcessAlive(true)
+            advanceUntilIdle()
+            verify(exactly = 0) { foregroundServiceController.refreshNotification() }
+
+            isForeground.value = true
+            advanceUntilIdle()
+
+            verify(exactly = 1) { foregroundServiceController.refreshNotification() }
+        }
+
     /** Every re-pairing stops the service and starts it again, and background notifications must still arm. */
     @Test
     fun `observers arm on the next background transition after a stop and start`() =

@@ -214,6 +214,9 @@ class OpenTradesNotificationService(
                         log.d { "App entered foreground (debounced). Unregistering observers." }
                         notificationController.clearPreRenderedNotifications()
                         unregisterObservers()
+                        // Android 14+ lets the user swipe the service notification away, and its shut down
+                        // action with it; coming back to the app puts it back.
+                        refreshServiceNotification()
                     } else if (isLocalDeliverySuppressed) {
                         // Local delivery is suppressed (relayed mode is on, or
                         // notification permission isn't granted): skip arming
