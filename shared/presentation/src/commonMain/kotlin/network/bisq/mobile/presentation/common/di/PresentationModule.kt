@@ -85,7 +85,7 @@ val presentationModule =
 
         factory<NetworkStatusBannerPresenter> { NetworkStatusBannerPresenter(get(), get()) }
         factory<AlertNotificationBannerPresenter> { AlertNotificationBannerPresenter(get(), get(), get()) }
-        single { ShutdownCoordinator(get()) }
+        single { ShutdownCoordinator(get(), get()) }
         factory { ShutdownDialogPresenter(get(), get(), get()) }
 
         factory { ResolveStartupDestinationUseCase(get(), get()) }

@@ -5,6 +5,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
 import network.bisq.mobile.data.replicated.presentation.open_trades.TradeItemPresentationModel
 import network.bisq.mobile.data.replicated.trade.bisq_easy.protocol.BisqEasyTradeStateEnum
+import network.bisq.mobile.data.service.push_notification.PushNotificationServiceFacade
 import network.bisq.mobile.data.service.trades.TradesServiceFacade
 import network.bisq.mobile.test.presentation.coroutines.PresentationKoinTestBase
 import kotlin.test.Test
@@ -12,11 +13,52 @@ import kotlin.test.assertEquals
 
 class ShutdownCoordinatorTest : PresentationKoinTestBase() {
     private val openTradeItems = MutableStateFlow<List<TradeItemPresentationModel>>(emptyList())
+    private val pushEnabled = MutableStateFlow(false)
+    private val deviceRegistered = MutableStateFlow(false)
 
     private fun createCoordinator(): ShutdownCoordinator {
         val tradesServiceFacade = mockk<TradesServiceFacade>(relaxed = true)
         every { tradesServiceFacade.openTradeItems } returns openTradeItems
-        return ShutdownCoordinator(tradesServiceFacade)
+        val pushNotificationServiceFacade = mockk<PushNotificationServiceFacade>(relaxed = true)
+        every { pushNotificationServiceFacade.isPushNotificationsEnabled } returns pushEnabled
+        every { pushNotificationServiceFacade.isDeviceRegistered } returns deviceRegistered
+        return ShutdownCoordinator(tradesServiceFacade, pushNotificationServiceFacade)
+    }
+
+    @Test
+    fun `when relayed push is on and the device is registered then active trades need no confirmation`() {
+        openTradeItems.value = listOf(trade(BisqEasyTradeStateEnum.INIT))
+        pushEnabled.value = true
+        deviceRegistered.value = true
+        val coordinator = createCoordinator()
+
+        coordinator.requestShutdown()
+
+        assertEquals(ShutdownState.ShuttingDown, coordinator.state.value)
+    }
+
+    @Test
+    fun `when relayed push is on but the device is not registered then active trades still need confirmation`() {
+        openTradeItems.value = listOf(trade(BisqEasyTradeStateEnum.INIT))
+        pushEnabled.value = true
+        deviceRegistered.value = false
+        val coordinator = createCoordinator()
+
+        coordinator.requestShutdown()
+
+        assertEquals(ShutdownState.ConfirmationRequested(activeTradeCount = 1), coordinator.state.value)
+    }
+
+    @Test
+    fun `when the device is registered but relayed push is off then active trades still need confirmation`() {
+        openTradeItems.value = listOf(trade(BisqEasyTradeStateEnum.INIT))
+        pushEnabled.value = false
+        deviceRegistered.value = true
+        val coordinator = createCoordinator()
+
+        coordinator.requestShutdown()
+
+        assertEquals(ShutdownState.ConfirmationRequested(activeTradeCount = 1), coordinator.state.value)
     }
 
     private fun trade(state: BisqEasyTradeStateEnum): TradeItemPresentationModel =

@@ -9,6 +9,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import network.bisq.mobile.data.replicated.presentation.open_trades.TradeItemPresentationModel
 import network.bisq.mobile.data.replicated.trade.bisq_easy.protocol.BisqEasyTradeStateEnum
+import network.bisq.mobile.data.service.push_notification.PushNotificationServiceFacade
 import network.bisq.mobile.data.service.trades.TradesServiceFacade
 import network.bisq.mobile.domain.model.AppVariant
 import network.bisq.mobile.presentation.main.MainPresenter
@@ -28,7 +29,10 @@ class ShutdownDialogPresenterTest : PresentationKoinTestBase() {
         mainPresenter = mockk(relaxed = true)
         val tradesServiceFacade = mockk<TradesServiceFacade>(relaxed = true)
         every { tradesServiceFacade.openTradeItems } returns openTradeItems
-        coordinator = ShutdownCoordinator(tradesServiceFacade)
+        val pushNotificationServiceFacade = mockk<PushNotificationServiceFacade>(relaxed = true)
+        every { pushNotificationServiceFacade.isPushNotificationsEnabled } returns MutableStateFlow(false)
+        every { pushNotificationServiceFacade.isDeviceRegistered } returns MutableStateFlow(false)
+        coordinator = ShutdownCoordinator(tradesServiceFacade, pushNotificationServiceFacade)
     }
 
     private fun activeTrade(): TradeItemPresentationModel =

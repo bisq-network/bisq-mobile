@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import network.bisq.mobile.data.service.push_notification.PushNotificationServiceFacade
 import network.bisq.mobile.data.service.trades.TradesServiceFacade
 import network.bisq.mobile.domain.utils.Logging
 
@@ -22,11 +23,15 @@ sealed interface ShutdownState {
  * first. It asks only while trades are still active, because shutting down then leaves the trade
  * peers unable to reach the user. Ended trades that wait to be closed don't count.
  *
+ * It doesn't ask while relayed push is on and the device is registered with the trusted node: the
+ * node keeps running the trades and its pushes still arrive with the app shut down, so nothing is lost.
+ *
  * It only holds the decision. [ShutdownDialogPresenter] shows the confirmation and terminates the app
  * once the state reaches [ShutdownState.ShuttingDown], since terminating needs the current activity.
  */
 class ShutdownCoordinator(
     private val tradesServiceFacade: TradesServiceFacade,
+    private val pushNotificationServiceFacade: PushNotificationServiceFacade,
 ) : Logging {
     private val _state = MutableStateFlow<ShutdownState>(ShutdownState.Idle)
     val state: StateFlow<ShutdownState> = _state.asStateFlow()
@@ -35,7 +40,7 @@ class ShutdownCoordinator(
         _state.update { current ->
             if (current != ShutdownState.Idle) return@update current
             val activeTradeCount = countActiveTrades()
-            if (activeTradeCount == 0) {
+            if (activeTradeCount == 0 || alertsSurviveShutdown()) {
                 ShutdownState.ShuttingDown
             } else {
                 ShutdownState.ConfirmationRequested(activeTradeCount)
@@ -51,6 +56,10 @@ class ShutdownCoordinator(
     fun dismiss() {
         _state.update { if (it is ShutdownState.ConfirmationRequested) ShutdownState.Idle else it }
     }
+
+    private fun alertsSurviveShutdown(): Boolean =
+        pushNotificationServiceFacade.isPushNotificationsEnabled.value &&
+            pushNotificationServiceFacade.isDeviceRegistered.value
 
     private fun countActiveTrades(): Int =
         tradesServiceFacade.openTradeItems.value.count { trade ->
