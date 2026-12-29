@@ -22,7 +22,6 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import network.bisq.mobile.android.node.BuildNodeConfig
 import network.bisq.mobile.client.shared.BuildConfig
 import network.bisq.mobile.data.replicated.chat.ChatMessageTypeEnum
@@ -228,26 +227,21 @@ open class MainPresenter(
         super.onDestroying()
     }
 
-    open fun cleanupNotificationService() {
-        if (isIOS()) {
-            // Fire-and-forget on Default dispatcher to avoid blocking the main thread.
-            // Using runBlocking here caused iOS CA Fence hangs during view teardown.
-            CoroutineScope(Dispatchers.Default).launch {
-                runCatching {
-                    openTradesNotificationService.stopNotificationService()
-                }.onFailure { e ->
-                    log.w(e) { "Failed to stop notification service during iOS cleanup" }
-                }
+    /**
+     * Android leaves the notification service running: destroying the activity (for example by
+     * swiping the app from recent apps) does not end the process, and the node or connection keeps
+     * running in it. The lifecycle service owns the notification services and stops them on shutdown.
+     */
+    fun cleanupNotificationService() {
+        if (!isIOS()) return
+        // Fire-and-forget on Default dispatcher to avoid blocking the main thread.
+        // Using runBlocking here caused iOS CA Fence hangs during view teardown.
+        CoroutineScope(Dispatchers.Default).launch {
+            runCatching {
+                openTradesNotificationService.stopNotificationService()
+            }.onFailure { e ->
+                log.w(e) { "Failed to stop notification service during iOS cleanup" }
             }
-        } else {
-            cleanupNotificationServiceSync()
-        }
-    }
-
-    protected fun cleanupNotificationServiceSync() {
-        // to stop notification service and fully kill app (no zombie mode)
-        runBlocking {
-            openTradesNotificationService.stopNotificationService()
         }
     }
 
