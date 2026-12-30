@@ -78,10 +78,26 @@ class ClientConnectivityServiceTest : ClientKoinIntegrationTestBase() {
             get() = 0L
     }
 
+    /**
+     * Monitoring runs on Dispatchers.Default and launches into the Main-backed service scope.
+     * Cancelling alone leaves that thread running, so teardown's resetMain could race it.
+     */
+    private suspend fun ClientConnectivityService.stopMonitoringAndAwait() {
+        val monitoringJob = job
+        stopMonitoring()
+        monitoringJob?.join()
+    }
+
+    private suspend fun ClientConnectivityService.deactivateAndAwait() {
+        val monitoringJob = job
+        deactivate()
+        monitoringJob?.join()
+    }
+
     override fun onTearDown() {
         try {
             try {
-                clientConnectivityService.stopMonitoring()
+                runBlocking { clientConnectivityService.stopMonitoringAndAwait() }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -247,7 +263,7 @@ class ClientConnectivityServiceTest : ClientKoinIntegrationTestBase() {
                 "isTorProxy must not be queried synchronously in startMonitoring() — " +
                     "it must be deferred until after the base delay so settings have time to load",
             )
-            clientConnectivityService.stopMonitoring()
+            clientConnectivityService.stopMonitoringAndAwait()
         }
 
     @Test
@@ -282,7 +298,7 @@ class ClientConnectivityServiceTest : ClientKoinIntegrationTestBase() {
             delay(300)
 
             val checksBeforeStop = healthCheckCount
-            clientConnectivityService.stopMonitoring()
+            clientConnectivityService.stopMonitoringAndAwait()
             delay(500)
 
             assertTrue(healthCheckCount <= checksBeforeStop + 1, "Checks continued after stopMonitoring")
@@ -388,7 +404,7 @@ class ClientConnectivityServiceTest : ClientKoinIntegrationTestBase() {
             clientConnectivityService.activate()
             assertTrue(true)
 
-            clientConnectivityService.deactivate()
+            clientConnectivityService.deactivateAndAwait()
             assertTrue(true)
         }
 
@@ -420,7 +436,7 @@ class ClientConnectivityServiceTest : ClientKoinIntegrationTestBase() {
             // Single cycle, then stop before a second failure can accrue.
             clientConnectivityService.startMonitoring(period = 10_000, startDelay = 0)
             delay(200)
-            clientConnectivityService.stopMonitoring()
+            clientConnectivityService.stopMonitoringAndAwait()
 
             assertEquals(
                 ConnectivityService.ConnectivityStatus.CONNECTED_AND_DATA_RECEIVED,
@@ -473,7 +489,7 @@ class ClientConnectivityServiceTest : ClientKoinIntegrationTestBase() {
             )
 
             // Deactivate should reset status
-            clientConnectivityService.deactivate()
+            clientConnectivityService.deactivateAndAwait()
 
             assertEquals(
                 ConnectivityService.ConnectivityStatus.BOOTSTRAPPING,
@@ -498,7 +514,7 @@ class ClientConnectivityServiceTest : ClientKoinIntegrationTestBase() {
             )
 
             // Full lifecycle restart (activate internally calls startMonitoring with default delays)
-            clientConnectivityService.deactivate()
+            clientConnectivityService.deactivateAndAwait()
             clientConnectivityService.activate()
 
             // Immediately after reactivation, status should be BOOTSTRAPPING
@@ -567,7 +583,7 @@ class ClientConnectivityServiceTest : ClientKoinIntegrationTestBase() {
                     service.status.value,
                 )
             } finally {
-                service.deactivate()
+                service.deactivateAndAwait()
             }
         }
 
@@ -601,7 +617,7 @@ class ClientConnectivityServiceTest : ClientKoinIntegrationTestBase() {
                     "Should not oscillate back to RECONNECTING after timeout",
                 )
             } finally {
-                service.deactivate()
+                service.deactivateAndAwait()
             }
         }
 
@@ -662,7 +678,7 @@ class ClientConnectivityServiceTest : ClientKoinIntegrationTestBase() {
 
                     coVerify(atLeast = 1) { webSocketClientService.forceClientRecreation() }
                 } finally {
-                    service.stopMonitoring()
+                    service.stopMonitoringAndAwait()
                 }
             }
         }
@@ -819,7 +835,7 @@ class ClientConnectivityServiceTest : ClientKoinIntegrationTestBase() {
                     "After recovery from DISCONNECTED, pending connectivity blocks should be drained.",
                 )
             } finally {
-                service.deactivate()
+                service.deactivateAndAwait()
             }
         }
 
@@ -839,7 +855,7 @@ class ClientConnectivityServiceTest : ClientKoinIntegrationTestBase() {
                 delay(200)
                 assertEquals(ConnectivityService.ConnectivityStatus.CONNECTED_AND_DATA_RECEIVED, service.status.value)
 
-                service.stopMonitoring()
+                service.stopMonitoringAndAwait()
                 coEvery { webSocketClientService.sendHealthCheck() } returns false
                 delay(200)
                 // Default start delay: the short resume delay, not the 5s cold-start delay
@@ -849,7 +865,7 @@ class ClientConnectivityServiceTest : ClientKoinIntegrationTestBase() {
                 assertEquals(ConnectivityService.ConnectivityStatus.RECONNECTING, service.status.value)
                 coVerify(exactly = 1) { webSocketClientService.forceReconnect() }
             } finally {
-                service.deactivate()
+                service.deactivateAndAwait()
             }
         }
 
@@ -864,7 +880,7 @@ class ClientConnectivityServiceTest : ClientKoinIntegrationTestBase() {
                 service.startMonitoring(period = 10_000, startDelay = 0)
                 delay(200)
 
-                service.stopMonitoring()
+                service.stopMonitoringAndAwait()
                 coEvery { webSocketClientService.sendHealthCheck() } returns false
                 service.startMonitoring(period = 10_000)
                 delay(300)
@@ -873,7 +889,7 @@ class ClientConnectivityServiceTest : ClientKoinIntegrationTestBase() {
                 assertEquals(ConnectivityService.ConnectivityStatus.CONNECTED_AND_DATA_RECEIVED, service.status.value)
                 coVerify(exactly = 0) { webSocketClientService.forceReconnect() }
             } finally {
-                service.deactivate()
+                service.deactivateAndAwait()
             }
         }
 
@@ -885,12 +901,12 @@ class ClientConnectivityServiceTest : ClientKoinIntegrationTestBase() {
             service.activate()
             service.startMonitoring(period = 10_000, startDelay = 0)
             delay(200)
-            service.deactivate()
+            service.deactivateAndAwait()
 
             // activate() starts monitoring with the default delay
             service.activate()
             delay(300)
-            service.deactivate()
+            service.deactivateAndAwait()
 
             // Cold start waits START_DELAY (5s), so no second check within 300ms
             coVerify(exactly = 1) { webSocketClientService.sendHealthCheck() }
