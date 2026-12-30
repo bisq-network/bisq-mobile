@@ -22,7 +22,7 @@ import network.bisq.mobile.data.replicated.common.monetary.CoinVOFactory.from
 import network.bisq.mobile.data.replicated.common.monetary.CoinVOFactory.fromFaceValue
 import network.bisq.mobile.data.replicated.common.monetary.FiatVOFactory.from
 import network.bisq.mobile.data.replicated.common.monetary.FiatVOFactory.fromFaceValue
-import network.bisq.mobile.data.replicated.common.monetary.MonetaryVOExtensions.decimalMode
+import network.bisq.mobile.data.replicated.common.monetary.MonetaryVOExtensions.WHOLE_UNITS_HALF_UP
 
 object PriceQuoteVOFactory {
     fun PriceQuoteVOFactory.fromPrice(
@@ -86,7 +86,7 @@ object PriceQuoteVOFactory {
             BigDecimal
                 .fromLong(quoteSideMonetary.value)
                 .moveDecimalPoint(baseSideMonetary.precision)
-                .divide(BigDecimal.fromLong(baseSideMonetary.value), baseSideMonetary.decimalMode)
+                .divide(BigDecimal.fromLong(baseSideMonetary.value), WHOLE_UNITS_HALF_UP)
                 .longValue(false)
         val marketVO = MarketVO(baseSideMonetary.code, quoteSideMonetary.code)
         return PriceQuoteVO(

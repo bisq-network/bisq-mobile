@@ -17,6 +17,7 @@ import bisq.offer.bisq_easy.BisqEasyOffer
 import bisq.trade.TradeRestrictedException
 import bisq.trade.TradeService
 import bisq.trade.bisq_easy.BisqEasyTrade
+import bisq.trade.bisq_easy.BisqEasyTradeFormatter
 import bisq.trade.bisq_easy.BisqEasyTradeService
 import bisq.trade.bisq_easy.protocol.BisqEasyTradeState
 import bisq.trade.bisq_easy.validation.MarketPriceNotCurrentException
@@ -34,8 +35,10 @@ import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
+import io.mockk.mockkStatic
 import io.mockk.slot
 import io.mockk.unmockkObject
+import io.mockk.unmockkStatic
 import io.mockk.verify
 import io.mockk.verifyOrder
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -606,8 +609,13 @@ class NodeTradesServiceFacadeTest : NodeKoinIntegrationTestBase() {
     @Test
     fun `fiat receipt log message carries the amount of the given trade`() =
         runTest {
-            trades.add(givenOpenTrade(TRADE_ID, formattedQuoteAmount = "100 USD"))
-            trades.add(givenOpenTrade(OTHER_TRADE_ID, formattedQuoteAmount = "999 EUR"))
+            mockkStatic(BisqEasyTradeFormatter::class)
+            val trade = givenOpenTrade(TRADE_ID)
+            val otherTrade = givenOpenTrade(OTHER_TRADE_ID)
+            every { BisqEasyTradeFormatter.formatQuoteSideAmountWithCode(trade) } returns "100 USD"
+            every { BisqEasyTradeFormatter.formatQuoteSideAmountWithCode(otherTrade) } returns "999 EUR"
+            trades.add(trade)
+            trades.add(otherTrade)
             facade.activate()
             try {
                 runCurrent()
@@ -617,6 +625,7 @@ class NodeTradesServiceFacadeTest : NodeKoinIntegrationTestBase() {
                 verify(exactly = 0) { channelService.sendTradeLogMessage(match { "999 EUR" in it }, any()) }
             } finally {
                 facade.deactivate()
+                unmockkStatic(BisqEasyTradeFormatter::class)
             }
         }
 
@@ -819,7 +828,6 @@ class NodeTradesServiceFacadeTest : NodeKoinIntegrationTestBase() {
 
     private fun givenOpenTrade(
         tradeId: String,
-        formattedQuoteAmount: String = "",
         state: BisqEasyTradeState = BisqEasyTradeState.INIT,
         stateObservable: Observable<BisqEasyTradeState> = Observable(state),
     ): BisqEasyTrade {
@@ -833,7 +841,6 @@ class NodeTradesServiceFacadeTest : NodeKoinIntegrationTestBase() {
         every { channelService.findChannelByTradeId(tradeId) } returns Optional.of(channel)
         val item = mockk<TradeItemPresentationModel>(relaxed = true)
         every { item.tradeId } returns tradeId
-        every { item.formattedQuoteAmount } returns formattedQuoteAmount
         // A real state flow the facade's setter writes to: the tracked-action stall watch reads it after a
         // successful step, and the trade screen reads it for an ended trade's outcome.
         val modelState = MutableStateFlow(Mappings.BisqEasyTradeStateMapping.fromBisq2Model(stateObservable.get()))

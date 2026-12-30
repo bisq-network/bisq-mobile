@@ -588,6 +588,8 @@ class ClientOffersServiceFacade(
             }
 
             _offerbookListItems.value = list.orEmpty().filter { isShownInOfferbook(it, ignoredProfileIds) }
+            // Market and float prices otherwise keep the node's strings until the next price tick
+            refreshOffersFormattedValues()
 
             // Count-aware loading: NUM_OFFERS (from a separate, eagerly-subscribed topic) is the source
             // of truth for how many offers a market has. We only clear the spinner once the result is

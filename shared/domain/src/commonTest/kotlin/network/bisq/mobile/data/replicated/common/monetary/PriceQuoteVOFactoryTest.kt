@@ -69,4 +69,19 @@ class PriceQuoteVOFactoryTest {
         assertEquals("USD", priceQuote.market.baseCurrencyCode)
         assertEquals("BTC", priceQuote.market.quoteCurrencyCode)
     }
+
+    @Test
+    fun `fromPrice keeps every digit of a high-nominal fixed price`() {
+        // 412,345,678.91 COP
+        val priceQuote = PriceQuoteVOFactory.fromPrice(4_123_456_789_100L, "BTC", "COP")
+        assertEquals(4_123_456_789_100L, priceQuote.value)
+    }
+
+    @Test
+    fun `from divides to a whole quote minor unit rounding half up like bisq2`() {
+        // 552.00 INR for 0.00013283 BTC = 4,155,687.7211... INR
+        val baseSide = CoinVO("BTC", 13_283, "BTC", 8, 4)
+        val quoteSide = FiatVO("INR", 552_0000, "INR", 4, 2)
+        assertEquals(41_556_877_211L, PriceQuoteVOFactory.from(baseSide, quoteSide).value)
+    }
 }

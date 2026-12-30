@@ -16,7 +16,7 @@ import network.bisq.mobile.data.replicated.user.profile.UserProfileVO
  *   local, relationship-specific signal, not the peer's network-wide reputation.
  * - [contactReason]: mirrors bisq2 core, see [ContactReasonEnum].
  * - [dateAddedLabel]: pre-formatted display string (mirrors `formattedDate`-style fields
- *   used across the app, e.g. `TradeItemPresentationModel.formattedDate`) — locale-aware
+ *   used across the app, e.g. `TradeItemPresentationModel.formattedDateTime`) — locale-aware
  *   formatting happens once, upstream of the UI.
  *
  * @param id the contact list entry's own identifier (not necessarily the same as

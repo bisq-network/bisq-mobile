@@ -17,6 +17,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import network.bisq.mobile.data.replicated.common.currency.MarketVOFactory
+import network.bisq.mobile.data.replicated.common.monetary.PriceQuoteVOFactory
+import network.bisq.mobile.data.replicated.common.monetary.PriceQuoteVOFactory.fromPrice
+import network.bisq.mobile.data.replicated.offer.price.spec.FixPriceSpecVO
 import network.bisq.mobile.data.replicated.offer.price.spec.FloatPriceSpecVO
 import network.bisq.mobile.data.replicated.offer.price.spec.PriceSpecVO
 import network.bisq.mobile.data.replicated.presentation.offerbook.OfferItemPresentationModel
@@ -43,11 +47,11 @@ class OfferCardUiTest : BisqComposeUiTestBase() {
 
     @Test
     fun `a fixed price offer says Fixed on the price line`() {
-        renderCard(offer())
+        renderCard(offer(priceSpec = FixPriceSpecVO(PriceQuoteVOFactory.fromPrice(100_000_0000L, MarketVOFactory.USD))))
 
         composeTestRule
             .onNodeWithTag(OFFER_CARD_PRICE_TAG, useUnmergedTree = true)
-            .assertTextEquals("@ 100,000 (Fixed)")
+            .assertTextEquals("@ 100,000.00 BTC/USD (Fixed)")
     }
 
     @Test

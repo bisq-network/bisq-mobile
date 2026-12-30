@@ -17,11 +17,14 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import network.bisq.mobile.data.utils.getDecimalSeparator
+import network.bisq.mobile.domain.formatters.TradeDisplayFormatter
 import network.bisq.mobile.presentation.common.ui.components.atoms.layout.BisqGap
 import network.bisq.mobile.presentation.common.ui.theme.BisqTheme
 import network.bisq.mobile.presentation.common.ui.theme.BisqUIConstants
+import network.bisq.mobile.presentation.common.ui.utils.ExcludeFromCoverage
 
 enum class BtcSatsStyle {
     Default, // Regular text
@@ -90,46 +93,108 @@ fun BtcSatsText(
     }
 }
 
+/**
+ * A BTC amount split for display: the integer part and leading fractional zeros are dimmed when the
+ * amount is below 1 BTC, and the fraction is grouped in threes ("0.0001 3283" reads as sats).
+ */
+internal data class BtcSatsParts(
+    val integerPart: String,
+    /** Empty when the amount has no fractional part, so nothing dangles after the integer. */
+    val decimalSeparator: String,
+    val leadingZeros: String,
+    val significantDigits: String,
+    val isPositive: Boolean,
+)
+
+/**
+ * @param formattedBtcAmount a BTC amount formatted on this device, e.g. "0.00013283"
+ * @param decimalSeparator the device's decimal separator
+ */
+internal fun btcSatsParts(
+    formattedBtcAmount: String,
+    decimalSeparator: Char,
+): BtcSatsParts {
+    val separatorIndex = formattedBtcAmount.indexOf(decimalSeparator)
+    val integerPart = if (separatorIndex < 0) formattedBtcAmount else formattedBtcAmount.substring(0, separatorIndex)
+    val fractionalPart = if (separatorIndex < 0) "" else formattedBtcAmount.substring(separatorIndex + 1)
+
+    val groupedFractional =
+        fractionalPart
+            .reversed()
+            .chunked(3)
+            .joinToString(" ")
+            .reversed()
+
+    return BtcSatsParts(
+        integerPart = integerPart,
+        decimalSeparator = if (separatorIndex < 0) "" else decimalSeparator.toString(),
+        leadingZeros = groupedFractional.takeWhile { it == '0' || it == ' ' },
+        significantDigits = groupedFractional.dropWhile { it == '0' || it == ' ' },
+        // The integer part may hold a grouping separator ("1,234") or be empty (".5"), so scan
+        // digits instead of parsing: locale-agnostic and crash-safe.
+        isPositive = integerPart.any { it in '1'..'9' },
+    )
+}
+
 @Composable
 private fun formatSatsToDisplay(
     formattedBtcAmountValue: String,
     noCode: Boolean,
-): AnnotatedString =
-    buildAnnotatedString {
-        val decimalSeparator = getDecimalSeparator()
-        val parts = formattedBtcAmountValue.split(decimalSeparator)
-        val integerPart = parts[0]
-        val fractionalPart = parts.getOrElse(1) { "" }
-
-        val formattedFractional =
-            fractionalPart
-                .reversed()
-                .chunked(3)
-                .joinToString(" ")
-                .reversed()
-        val leadingZeros = formattedFractional.takeWhile { it == '0' || it == ' ' }
-        val significantDigits = formattedFractional.dropWhile { it == '0' || it == ' ' }
-
-        // The integer part comes from a locale-formatted string and may contain a
-        // grouping separator ("1,234" or "1 234") for BTC amounts ≥ 1000, which makes
-        // toInt() throw. It can also be empty (".5" without a leading 0) or overflow
-        // Int.MAX_VALUE on extreme inputs. A digit scan is locale-agnostic and crash-safe.
-        val isPositive = integerPart.any { it in '1'..'9' }
-        val prefixColor = if (isPositive) BisqTheme.colors.white else BisqTheme.colors.mid_grey20
-
+): AnnotatedString {
+    val parts = btcSatsParts(formattedBtcAmountValue, getDecimalSeparator())
+    val prefixColor = if (parts.isPositive) BisqTheme.colors.white else BisqTheme.colors.mid_grey20
+    return buildAnnotatedString {
         withStyle(style = SpanStyle(color = prefixColor)) {
-            append(integerPart)
-            append(decimalSeparator)
+            append(parts.integerPart)
+            append(parts.decimalSeparator)
+            append(parts.leadingZeros)
         }
-
-        withStyle(style = SpanStyle(color = prefixColor)) {
-            append(leadingZeros)
-        }
-
         withStyle(style = SpanStyle(color = BisqTheme.colors.white)) {
-            append(significantDigits)
+            append(parts.significantDigits)
             if (!noCode) {
                 append(" BTC")
             }
         }
     }
+}
+
+@ExcludeFromCoverage
+@Preview
+@Composable
+private fun BtcSatsText_BelowOneBtcPreview() {
+    BisqTheme.Preview {
+        BtcSatsText(TradeDisplayFormatter.formatBaseAmount(13_283L))
+    }
+}
+
+@ExcludeFromCoverage
+@Preview
+@Composable
+private fun BtcSatsText_AboveOneBtcPreview() {
+    BisqTheme.Preview {
+        BtcSatsText(TradeDisplayFormatter.formatBaseAmount(123_450_000_000L))
+    }
+}
+
+/** No fractional part: nothing may dangle after the integer. */
+@ExcludeFromCoverage
+@Preview
+@Composable
+private fun BtcSatsText_WholeAmountPreview() {
+    BisqTheme.Preview {
+        BtcSatsText("1")
+    }
+}
+
+@ExcludeFromCoverage
+@Preview
+@Composable
+private fun BtcSatsText_TextFieldPreview() {
+    BisqTheme.Preview {
+        BtcSatsText(
+            TradeDisplayFormatter.formatBaseAmount(13_283L),
+            label = "Amount to send",
+            style = BtcSatsStyle.TextField,
+        )
+    }
+}

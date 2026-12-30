@@ -134,6 +134,7 @@ class ClientOffersServiceFacadeIntegrationTest {
             )
 
         val offers = listOf(modelFloat, modelMarket, modelFixed)
+        val fixedPriceBeforeTick = modelFixed.formattedPrice.value
         val updatedMarketItem =
             MarketPriceItem(
                 market,
@@ -150,7 +151,27 @@ class ClientOffersServiceFacadeIntegrationTest {
         assertEquals(expectedFloatPrice, modelFloat.formattedPrice.value)
         assertNotEquals("INIT", modelMarket.formattedBaseAmount.value)
         assertNotEquals("INIT", modelFloat.formattedBaseAmount.value)
-        assertEquals("INIT", modelFixed.formattedPrice.value)
+        assertEquals(fixedPriceBeforeTick, modelFixed.formattedPrice.value)
+    }
+
+    @Test
+    fun market_price_of_another_market_does_not_reformat_an_offer() {
+        val usd = MarketVO("BTC", "USD", "Bitcoin", "US Dollar")
+        val brl = MarketVO("BTC", "BRL", "Bitcoin", "Brazilian Real")
+        val usdPrice = PriceQuoteVOFactory.fromPrice(100_000_0000L, usd)
+        val brlOffer =
+            OfferItemPresentationModel(
+                buildDto("brl-float", brl, 500_0000L, QuoteSideFixedAmountSpecVO(500_0000L), FloatPriceSpecVO(0.0)),
+            )
+
+        // A market switch can publish BRL offers while the selected market price is still USD's
+        OfferFormattingUtil.updateOffersFormattedValues(
+            listOf(brlOffer),
+            MarketPriceItem(usd, usdPrice, PriceQuoteFormatter.format(usdPrice, true, true)),
+        )
+
+        assertEquals("INIT", brlOffer.formattedPrice.value)
+        assertEquals("INIT", brlOffer.formattedBaseAmount.value)
     }
 
     @Test
@@ -223,5 +244,23 @@ class ClientOffersServiceFacadeIntegrationTest {
 
         // Expect base amount string to be updated from INIT
         assertNotEquals("INIT", model.formattedBaseAmount.value)
+    }
+
+    @Test
+    fun market_price_with_other_market_names_still_reformats_an_offer() {
+        val offerMarket = MarketVO("BTC", "USD", "Bitcoin", "US Dollar")
+        val priceMarket = MarketVO("BTC", "USD")
+        val price = PriceQuoteVOFactory.fromPrice(100_000_0000L, priceMarket)
+        val offer =
+            OfferItemPresentationModel(
+                buildDto("usd-float", offerMarket, 500_0000L, QuoteSideFixedAmountSpecVO(500_0000L), FloatPriceSpecVO(0.0)),
+            )
+
+        OfferFormattingUtil.updateOffersFormattedValues(
+            listOf(offer),
+            MarketPriceItem(priceMarket, price, PriceQuoteFormatter.format(price, true, true)),
+        )
+
+        assertNotEquals("INIT", offer.formattedPrice.value)
     }
 }

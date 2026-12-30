@@ -27,7 +27,9 @@ import network.bisq.mobile.data.replicated.offer.DirectionEnum
 import network.bisq.mobile.data.replicated.offer.DirectionEnumExtensions.displayString
 import network.bisq.mobile.data.replicated.offer.DirectionEnumExtensions.isBuy
 import network.bisq.mobile.data.replicated.offer.DirectionEnumExtensions.mirror
+import network.bisq.mobile.data.replicated.offer.amount.spec.AmountSpecVO
 import network.bisq.mobile.data.replicated.offer.amount.spec.QuoteSideFixedAmountSpecVO
+import network.bisq.mobile.data.replicated.offer.amount.spec.QuoteSideRangeAmountSpecVO
 import network.bisq.mobile.data.replicated.offer.bisq_easy.BisqEasyOfferVO
 import network.bisq.mobile.data.replicated.offer.price.spec.FixPriceSpecVO
 import network.bisq.mobile.data.replicated.presentation.offerbook.OfferItemPresentationDto
@@ -307,7 +309,7 @@ private fun previewOffer(
     market: MarketVO,
     date: Long,
     direction: DirectionEnum = DirectionEnum.SELL,
-    amount: String = "100.00 - 500.00 ${market.quoteCurrencyCode}",
+    amountSpec: AmountSpecVO = QuoteSideRangeAmountSpecVO(minAmount = 100_0000L, maxAmount = 500_0000L),
     invalidDueToReputation: Boolean = false,
 ): OfferItemPresentationModel {
     val makerNetworkId =
@@ -322,8 +324,8 @@ private fun previewOffer(
             makerNetworkId = makerNetworkId,
             direction = direction,
             market = market,
-            amountSpec = QuoteSideFixedAmountSpecVO(500_000L),
-            priceSpec = FixPriceSpecVO(with(PriceQuoteVOFactory) { fromPrice(100_000_00L, market) }),
+            amountSpec = amountSpec,
+            priceSpec = FixPriceSpecVO(with(PriceQuoteVOFactory) { fromPrice(50_000_0000L, market) }),
             protocolTypes = emptyList(),
             baseSidePaymentMethodSpecs = emptyList(),
             quoteSidePaymentMethodSpecs = emptyList(),
@@ -336,9 +338,9 @@ private fun previewOffer(
             isMyOffer = false,
             userProfile = createMockUserProfile("SatoshiFan"),
             formattedDate = "",
-            formattedQuoteAmount = amount,
+            formattedQuoteAmount = "",
             formattedBaseAmount = "",
-            formattedPrice = "50,000 ${market.quoteCurrencyCode}",
+            formattedPrice = "",
             formattedPriceSpec = "",
             quoteSidePaymentMethods = listOf("SEPA"),
             baseSidePaymentMethods = listOf("MAIN_CHAIN"),
@@ -368,7 +370,7 @@ private fun previewState(hasTradedBefore: Boolean = true) =
                                 MarketVO("BTC", "EUR", "Bitcoin", "Euro"),
                                 date = 5_000L,
                                 direction = DirectionEnum.BUY,
-                                amount = "5,000.00 EUR",
+                                amountSpec = QuoteSideFixedAmountSpecVO(5_000_0000L),
                                 invalidDueToReputation = true,
                             ),
                         ),

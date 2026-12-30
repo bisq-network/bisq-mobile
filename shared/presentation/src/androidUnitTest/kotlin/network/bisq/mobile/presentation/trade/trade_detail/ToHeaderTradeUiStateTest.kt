@@ -136,8 +136,7 @@ class ToHeaderTradeUiStateTest {
                 isSeller = true,
                 peersUserProfile = peersProfile,
                 peersReputationScore = reputation,
-                formattedDate = "2024-01-02",
-                formattedTime = "12:34",
+                formattedDateTime = "Jan 2, 2024  12:34",
                 fiatPaymentMethodDisplayString = "SEPA",
                 bitcoinSettlementMethodDisplayString = "On-chain",
                 shortTradeId = "abcd1234",
@@ -148,8 +147,7 @@ class ToHeaderTradeUiStateTest {
 
         assertEquals(peersProfile, state.peersUserProfile)
         assertEquals(reputation, state.peersReputationScore)
-        assertEquals("2024-01-02", state.formattedDate)
-        assertEquals("12:34", state.formattedTime)
+        assertEquals("Jan 2, 2024  12:34", state.formattedDateTime)
         assertEquals("SEPA", state.fiatPaymentMethodDisplayString)
         assertEquals("On-chain", state.bitcoinSettlementMethodDisplayString)
         assertEquals("abcd1234", state.shortTradeId)
@@ -166,8 +164,7 @@ class ToHeaderTradeUiStateTest {
         peersUserProfile: UserProfileVO = createMockUserProfile("peer"),
         peersReputationScore: ReputationScoreVO =
             ReputationScoreVO(0L, 0.0, 0),
-        formattedDate: String = "d",
-        formattedTime: String = "t",
+        formattedDateTime: String = "dt",
         fiatPaymentMethodDisplayString: String = "fiat",
         bitcoinSettlementMethodDisplayString: String = "btc-settle",
         shortTradeId: String = "short",
@@ -207,8 +204,7 @@ class ToHeaderTradeUiStateTest {
         every { model.peersUserProfile } returns peersUserProfile
         every { model.peersReputationScore } returns peersReputationScore
         every { model.formattedPrice } returns formattedPrice
-        every { model.formattedDate } returns formattedDate
-        every { model.formattedTime } returns formattedTime
+        every { model.formattedDateTime } returns formattedDateTime
         every { model.fiatPaymentMethodDisplayString } returns fiatPaymentMethodDisplayString
         every { model.bitcoinSettlementMethodDisplayString } returns bitcoinSettlementMethodDisplayString
         every { model.shortTradeId } returns shortTradeId

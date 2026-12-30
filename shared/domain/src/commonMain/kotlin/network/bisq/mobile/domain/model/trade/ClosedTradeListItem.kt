@@ -2,12 +2,10 @@ package network.bisq.mobile.domain.model.trade
 
 import network.bisq.mobile.data.replicated.common.currency.MarketVOExtensions.marketCodes
 import network.bisq.mobile.data.replicated.common.monetary.PriceQuoteVO
-import network.bisq.mobile.data.replicated.common.monetary.fiatToDecimal
 import network.bisq.mobile.data.replicated.user.profile.UserProfileVO
 import network.bisq.mobile.data.replicated.user.reputation.ReputationScoreVO
-import network.bisq.mobile.domain.formatters.NumberFormatter
 import network.bisq.mobile.domain.formatters.PriceFormatter
-import network.bisq.mobile.domain.utils.DateUtils
+import network.bisq.mobile.domain.formatters.TradeDisplayFormatter
 import network.bisq.mobile.i18n.has
 import network.bisq.mobile.i18n.i18n
 
@@ -42,7 +40,7 @@ data class ClosedTradeListItem(
 
     val isOnChainSettlement: Boolean get() = bitcoinSettlementMethod == MAIN_CHAIN_PAYMENT_METHOD
 
-    val formattedDateTime: String get() = DateUtils.toMediumDateTime(takeOfferDate)
+    val formattedDateTime: String get() = TradeDisplayFormatter.formatDateTime(takeOfferDate)
 
     val directionalTitle: String
         get() =
@@ -77,7 +75,7 @@ data class ClosedTradeListItem(
 
     /** Locale-formatted quote amount without currency code, e.g. "8,975.07". */
     val formattedQuoteAmount: String
-        get() = NumberFormatter.format(quoteAmount.fiatToDecimal())
+        get() = TradeDisplayFormatter.formatQuoteAmount(quoteAmount)
 
     /** Locale-formatted quote amount with currency code, e.g. "8,975.07 ARS". */
     val formattedQuoteAmountWithCode: String
@@ -85,7 +83,7 @@ data class ClosedTradeListItem(
 
     /** BTC base amount with 8 decimal places (satoshi precision), e.g. "0.00007582". */
     val formattedBaseAmount: String
-        get() = NumberFormatter.btcFormat(baseAmount)
+        get() = TradeDisplayFormatter.formatBaseAmount(baseAmount)
 
     /** Price value, locale-formatted, e.g. "118,332,893.70". Empty when priceQuote is null. */
     val formattedPriceValue: String

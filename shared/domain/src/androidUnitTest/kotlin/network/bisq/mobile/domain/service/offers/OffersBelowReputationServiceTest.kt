@@ -112,7 +112,7 @@ class OffersBelowReputationServiceTest {
             val service = startService()
 
             assertEquals(
-                OffendingOffer(offerId = "offer-1", market = MarketVOFactory.USD, formattedAmount = "50 USD"),
+                OffendingOffer(offerId = "offer-1", market = MarketVOFactory.USD, formattedAmount = "50.00 USD"),
                 service.state.value.offendingOffers
                     .single(),
             )
@@ -712,7 +712,7 @@ class OffersBelowReputationServiceTest {
                 isMyOffer = true,
                 userProfile = me,
                 formattedDate = "",
-                formattedQuoteAmount = "50 USD",
+                formattedQuoteAmount = "",
                 formattedBaseAmount = "",
                 formattedPrice = "",
                 formattedPriceSpec = "",

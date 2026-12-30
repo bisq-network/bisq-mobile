@@ -53,6 +53,7 @@ Do **not** extend `CoroutineTestBase` or `KoinIntegrationTestBase` directly.
 | `TestApplicationLifecycleService` | `shared/presentation/src/androidUnitTest/kotlin/.../common/test_utils/TestApplicationLifecycleService.kt` |
 | `testCommunityHubService(...)` | `shared/test-utils/src/commonMain/kotlin/.../test/fixtures/CommunityHubServiceTestFactory.kt` |
 | `testPublicChatChannel(...)`, `DISCUSSION_MESSAGE_TEXT`, `SUPPORT_MESSAGE_TEXT` | `shared/test-utils/src/commonMain/kotlin/.../test/fixtures/PublicChatChannelTestFactory.kt` |
+| `testBisqEasyContract(...)`, `testBisqEasyTradeModel(...)` (real contract / trade model; amounts in wire units) | `shared/test-utils/src/commonMain/kotlin/.../test/fixtures/BisqEasyTradeTestFactory.kt` |
 | `SettingsRepositoryMock(initial, fetchException, updateException)` | `shared/test-utils/src/commonMain/kotlin/.../test/mocks/SettingsRepositoryMock.kt` |
 | `SensitiveSettingsRepositoryMock` | `apps/clientApp/src/androidUnitTest/kotlin/.../common/domain/sensitive_settings/SensitiveSettingsRepositoryMock.kt` |
 | `UserRepositoryMock` | `shared/test-utils/src/commonMain/kotlin/.../test/mocks/UserRepositoryMock.kt` |

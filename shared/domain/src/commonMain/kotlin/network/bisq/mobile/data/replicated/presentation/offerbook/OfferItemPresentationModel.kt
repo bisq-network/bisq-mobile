@@ -19,7 +19,10 @@ package network.bisq.mobile.data.replicated.presentation.offerbook
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import network.bisq.mobile.data.replicated.offer.price.spec.FixPriceSpecVO
 import network.bisq.mobile.data.replicated.user.reputation.ReputationScoreVO
+import network.bisq.mobile.data.service.offers.OfferFormattingUtil
+import network.bisq.mobile.domain.formatters.PriceSpecFormatter
 
 /**
  * This model is used in the UI and will get the mutual fields updated from domain services.
@@ -31,9 +34,6 @@ class OfferItemPresentationModel(
     val bisqEasyOffer = offerItemPresentationDto.bisqEasyOffer
     val isMyOffer = offerItemPresentationDto.isMyOffer
     val makersUserProfile = offerItemPresentationDto.userProfile
-    val formattedDate = offerItemPresentationDto.formattedDate
-    var formattedQuoteAmount = offerItemPresentationDto.formattedQuoteAmount
-    var formattedPriceSpec = offerItemPresentationDto.formattedPriceSpec
     val quoteSidePaymentMethods = offerItemPresentationDto.quoteSidePaymentMethods
     val baseSidePaymentMethods = offerItemPresentationDto.baseSidePaymentMethods
     val hasSellerSufficientReputation = offerItemPresentationDto.hasSellerSufficientReputation
@@ -41,13 +41,27 @@ class OfferItemPresentationModel(
     // convenience fields
     val offerId = bisqEasyOffer.id
 
-    // TODO _formattedPrice is never updated from market price
-    // In case of market price or float is used, the price and the base amount need to be updated at market price updates.
-    private val _formattedPrice = MutableStateFlow(offerItemPresentationDto.formattedPrice)
+    // Display values are formatted on this device (its locale), not taken from the node's strings.
+    val formattedQuoteAmount: String get() = OfferFormattingUtil.formatQuoteAmount(bisqEasyOffer)
+    val formattedPriceSpec: String get() = PriceSpecFormatter.getFormattedPriceSpec(bisqEasyOffer.priceSpec)
+
+    // A fixed price is known from the offer. A market or float price needs the market price, so it
+    // starts from the given value and the facades replace it on market price updates. Offer data is
+    // external input: a malformed price falls back to the given value instead of failing.
+    private val fixedPriceQuote = (bisqEasyOffer.priceSpec as? FixPriceSpecVO)?.priceQuote
+
+    private val _formattedPrice =
+        MutableStateFlow(
+            fixedPriceQuote?.let { runCatching { OfferFormattingUtil.formatPrice(it) }.getOrNull() }
+                ?: offerItemPresentationDto.formattedPrice,
+        )
     val formattedPrice: StateFlow<String> = _formattedPrice.asStateFlow()
 
-    // TODO _formattedBaseAmount is never updated when market/float price is used and has change
-    private val _formattedBaseAmount = MutableStateFlow(offerItemPresentationDto.formattedBaseAmount)
+    private val _formattedBaseAmount =
+        MutableStateFlow(
+            fixedPriceQuote?.let { runCatching { OfferFormattingUtil.formatBaseAmount(bisqEasyOffer, it) }.getOrNull() }
+                ?: offerItemPresentationDto.formattedBaseAmount,
+        )
     val formattedBaseAmount: StateFlow<String> = _formattedBaseAmount.asStateFlow()
 
     // The user name is the nickname and the nym in case there are multiple nicknames in the network.

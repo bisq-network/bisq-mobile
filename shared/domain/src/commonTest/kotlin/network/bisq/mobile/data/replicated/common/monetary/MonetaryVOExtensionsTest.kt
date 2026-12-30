@@ -1,8 +1,6 @@
 package network.bisq.mobile.data.replicated.common.monetary
 
-import com.ionspin.kotlin.bignum.decimal.RoundingMode
 import network.bisq.mobile.data.replicated.common.monetary.MonetaryVOExtensions.asDouble
-import network.bisq.mobile.data.replicated.common.monetary.MonetaryVOExtensions.decimalMode
 import network.bisq.mobile.data.replicated.common.monetary.MonetaryVOExtensions.toDouble
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -75,18 +73,6 @@ class MonetaryVOExtensionsTest {
     }
 
     @Test
-    fun `decimalMode has correct precision for coin`() {
-        val coin = createCoin(100000000L)
-        assertEquals(8L, coin.decimalMode.decimalPrecision)
-    }
-
-    @Test
-    fun `decimalMode has correct precision for fiat`() {
-        val fiat = createFiat(10000L)
-        assertEquals(4L, fiat.decimalMode.decimalPrecision)
-    }
-
-    @Test
     fun `toDouble works with different precision values`() {
         val fiat = createFiat(12345L, "USD", 4) // 1.2345 USD
         assertEquals(1.2345, fiat.toDouble(12345L), tolerance)
@@ -108,14 +94,5 @@ class MonetaryVOExtensionsTest {
     fun `asDouble handles different fiat currencies`() {
         val eur = createFiat(50000L, "EUR", 4) // 5.0000 EUR
         assertEquals(5.0, eur.asDouble(), tolerance)
-    }
-
-    @Test
-    fun `decimalMode uses ROUND_HALF_AWAY_FROM_ZERO`() {
-        val coin = createCoin(100000000L)
-        assertEquals(
-            RoundingMode.ROUND_HALF_AWAY_FROM_ZERO,
-            coin.decimalMode.roundingMode,
-        )
     }
 }

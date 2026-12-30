@@ -22,6 +22,7 @@ import bisq.offer.bisq_easy.BisqEasyOffer
 import bisq.support.mediation.bisq_easy.BisqEasyMediationRequestService
 import bisq.trade.TradeRestrictedException
 import bisq.trade.bisq_easy.BisqEasyTrade
+import bisq.trade.bisq_easy.BisqEasyTradeFormatter
 import bisq.trade.bisq_easy.BisqEasyTradeService
 import bisq.trade.bisq_easy.protocol.BisqEasyProtocol
 import bisq.trade.bisq_easy.validation.MarketPriceNotCurrentException
@@ -377,7 +378,7 @@ class NodeTradesServiceFacade(
                         Res.encode(
                             "bisqEasy.tradeState.info.seller.phase2b.tradeLogMessage",
                             target.userName,
-                            target.item.formattedQuoteAmount,
+                            BisqEasyTradeFormatter.formatQuoteSideAmountWithCode(target.trade),
                         )
                     bisqEasyTradeService.sellerConfirmFiatReceipt(target.trade)
                     bisqEasyOpenTradeChannelService.sendTradeLogMessage(encoded, target.channel)

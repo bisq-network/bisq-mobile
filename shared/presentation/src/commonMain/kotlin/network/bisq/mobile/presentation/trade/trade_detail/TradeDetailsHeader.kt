@@ -297,14 +297,14 @@ private fun ActiveTradeDetailsSection(
             BisqGap.V1()
             InfoBox(
                 label = "bisqEasy.openTrades.tradeDetails.tradeDate".i18n(),
-                value = "${tradeUiState.formattedDate} ${tradeUiState.formattedTime}",
+                value = tradeUiState.formattedDateTime,
             )
         } else {
             InfoRow(
                 label1 = "bisqEasy.openTrades.table.price".i18n(),
                 value1 = tradeUiState.priceDisplay,
                 label2 = "bisqEasy.openTrades.tradeDetails.tradeDate".i18n(),
-                value2 = "${tradeUiState.formattedDate} ${tradeUiState.formattedTime}",
+                value2 = tradeUiState.formattedDateTime,
             )
         }
 
@@ -378,7 +378,7 @@ private fun CompletedTradeDetailsSection(
 
         InfoBox(
             label = "bisqEasy.openTrades.tradeDetails.tradeDate".i18n(),
-            value = "${tradeUiState.formattedDate} ${tradeUiState.formattedTime}",
+            value = tradeUiState.formattedDateTime,
         )
 
         BisqGap.V1()
@@ -453,8 +453,7 @@ private fun previewTradeDetailsHeaderStates(
             peersUserProfile = createMockUserProfile("LightningLover99"),
             peersReputationScore = ReputationScoreVO(totalScore = 980, fiveSystemScore = 4.2, ranking = 34),
             priceDisplay = "68,333.00 EUR/BTC",
-            formattedDate = "Mar 26, 2026",
-            formattedTime = "09:15",
+            formattedDateTime = "Mar 26, 2026  09:15",
             fiatPaymentMethodDisplayString = "Revolut",
             bitcoinSettlementMethodDisplayString = "Lightning",
             shortTradeId = "t-xyz789a",
@@ -487,8 +486,7 @@ private fun previewTradeDetailsHeaderStates(
             peersUserProfile = createMockUserProfile("SatoshiFan42"),
             peersReputationScore = ReputationScoreVO(totalScore = 1234, fiveSystemScore = 4.8, ranking = 18),
             priceDisplay = "68,420.00 USD/BTC",
-            formattedDate = "Mar 27, 2026",
-            formattedTime = "14:32",
+            formattedDateTime = "Mar 27, 2026  14:32",
             fiatPaymentMethodDisplayString = "SEPA",
             bitcoinSettlementMethodDisplayString = "On-chain",
             shortTradeId = "t-abc123d",

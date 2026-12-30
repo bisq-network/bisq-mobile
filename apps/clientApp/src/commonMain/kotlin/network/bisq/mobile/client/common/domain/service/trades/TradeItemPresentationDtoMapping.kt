@@ -9,8 +9,9 @@ import network.bisq.mobile.data.replicated.trade.bisq_easy.BisqEasyTradeModel
  * `:shared:domain` once the DTO became client-owned. The node builds the same model directly from
  * its Bisq 2 types in `TradeItemPresentationModelFactory`.
  *
- * `directionalTitle` and `mediatorUserProfile` are deliberately not carried over: the model derives
- * both from [TradeItemPresentationModel.bisqEasyTradeModel], so the DTO's copies were already dead.
+ * `directionalTitle`, `mediatorUserProfile`, the amounts, the price and the date are deliberately not
+ * carried over: the model derives them from [TradeItemPresentationModel.bisqEasyTradeModel]. The
+ * node formats its strings in its own timezone and locale, which need not be the user's.
  */
 fun TradeItemPresentationDto.toDomain(): TradeItemPresentationModel =
     TradeItemPresentationModel(
@@ -18,15 +19,7 @@ fun TradeItemPresentationDto.toDomain(): TradeItemPresentationModel =
         bisqEasyTradeModel = BisqEasyTradeModel(trade),
         makerUserProfile = makerUserProfile,
         takerUserProfile = takerUserProfile,
-        formattedDate = formattedDate,
-        formattedTime = formattedTime,
         market = market,
-        price = price,
-        formattedPrice = formattedPrice,
-        baseAmount = baseAmount,
-        formattedBaseAmount = formattedBaseAmount,
-        quoteAmount = quoteAmount,
-        formattedQuoteAmount = formattedQuoteAmount,
         bitcoinSettlementMethod = bitcoinSettlementMethod,
         bitcoinSettlementMethodDisplayString = bitcoinSettlementMethodDisplayString,
         fiatPaymentMethod = fiatPaymentMethod,

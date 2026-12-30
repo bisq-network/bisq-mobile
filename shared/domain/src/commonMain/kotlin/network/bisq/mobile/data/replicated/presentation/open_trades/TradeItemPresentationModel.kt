@@ -1,12 +1,15 @@
 package network.bisq.mobile.data.replicated.presentation.open_trades
 
 import network.bisq.mobile.data.replicated.chat.bisq_easy.open_trades.BisqEasyOpenTradeChannel
+import network.bisq.mobile.data.replicated.contract.BisqEasyContractVOExtensions.priceQuote
 import network.bisq.mobile.data.replicated.offer.bisq_easy.BisqEasyOfferVO
 import network.bisq.mobile.data.replicated.offer.price.spec.FixPriceSpecVO
 import network.bisq.mobile.data.replicated.trade.bisq_easy.BisqEasyTradeModel
 import network.bisq.mobile.data.replicated.user.profile.UserProfileVO
 import network.bisq.mobile.data.replicated.user.reputation.ReputationScoreVO
+import network.bisq.mobile.domain.formatters.PriceFormatter
 import network.bisq.mobile.domain.formatters.PriceSpecFormatter
+import network.bisq.mobile.domain.formatters.TradeDisplayFormatter
 import network.bisq.mobile.i18n.i18n
 
 /**
@@ -17,15 +20,7 @@ data class TradeItemPresentationModel(
     val bisqEasyTradeModel: BisqEasyTradeModel,
     val makerUserProfile: UserProfileVO,
     val takerUserProfile: UserProfileVO,
-    val formattedDate: String,
-    val formattedTime: String,
     val market: String,
-    val price: Long,
-    val formattedPrice: String,
-    val baseAmount: Long,
-    val formattedBaseAmount: String,
-    val quoteAmount: Long,
-    val formattedQuoteAmount: String,
     val bitcoinSettlementMethod: String,
     val bitcoinSettlementMethodDisplayString: String,
     val fiatPaymentMethod: String,
@@ -71,6 +66,15 @@ data class TradeItemPresentationModel(
     val shortTradeId: String get() = bisqEasyTradeModel.shortId
     val baseCurrencyCode: String get() = bisqEasyOffer.market.baseCurrencyCode
     val quoteCurrencyCode: String get() = bisqEasyOffer.market.quoteCurrencyCode
+
+    // Display values are derived from the contract and formatted on this device (its timezone and
+    // locale), never taken pre-formatted from a trusted node, which may run elsewhere.
+    val baseAmount: Long get() = bisqEasyTradeModel.contract.baseSideAmount
+    val quoteAmount: Long get() = bisqEasyTradeModel.contract.quoteSideAmount
+    val formattedDateTime: String get() = TradeDisplayFormatter.formatDateTime(bisqEasyTradeModel.takeOfferDate)
+    val formattedBaseAmount: String get() = TradeDisplayFormatter.formatBaseAmount(baseAmount)
+    val formattedQuoteAmount: String get() = TradeDisplayFormatter.formatQuoteAmount(quoteAmount)
+    val formattedPrice: String get() = PriceFormatter.formatWithCode(bisqEasyTradeModel.contract.priceQuote)
     val quoteAmountWithCode: String get() = "$formattedQuoteAmount $quoteCurrencyCode"
     val baseAmountWithCode: String get() = "$formattedBaseAmount $baseCurrencyCode"
 
@@ -88,10 +92,8 @@ data class TradeItemPresentationModel(
             takerUserName=${takerUserProfile.userName},
             myUserName=$myUserName,
             peersUserName=$peersUserName,
-            formattedDate=$formattedDate,
-            formattedTime=$formattedTime,
+            formattedDateTime=$formattedDateTime,
             market=$market,
-            price=$price,
             formattedPrice=$formattedPrice,
             bitcoinSettlementMethod=$bitcoinSettlementMethodDisplayString,
             fiatPaymentMethod=$fiatPaymentMethodDisplayString,

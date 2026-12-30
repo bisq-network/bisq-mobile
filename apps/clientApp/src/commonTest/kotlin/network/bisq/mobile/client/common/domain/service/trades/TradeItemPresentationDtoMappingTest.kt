@@ -5,6 +5,7 @@ import network.bisq.mobile.data.replicated.common.currency.MarketVO
 import network.bisq.mobile.data.replicated.common.monetary.PriceQuoteVOFactory
 import network.bisq.mobile.data.replicated.common.monetary.PriceQuoteVOFactory.fromPrice
 import network.bisq.mobile.data.replicated.contract.BisqEasyContractVO
+import network.bisq.mobile.data.replicated.contract.BisqEasyContractVOExtensions.priceQuote
 import network.bisq.mobile.data.replicated.contract.PartyVO
 import network.bisq.mobile.data.replicated.contract.RoleEnum
 import network.bisq.mobile.data.replicated.identity.IdentityVO
@@ -28,6 +29,8 @@ import network.bisq.mobile.data.replicated.user.identity.UserIdentityVO
 import network.bisq.mobile.data.replicated.user.profile.UserProfileVO
 import network.bisq.mobile.data.replicated.user.profile.createMockUserProfile
 import network.bisq.mobile.data.replicated.user.reputation.ReputationScoreVO
+import network.bisq.mobile.domain.formatters.PriceFormatter
+import network.bisq.mobile.domain.formatters.TradeDisplayFormatter
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertSame
@@ -39,6 +42,11 @@ import kotlin.test.assertSame
  * client-only bug.
  */
 class TradeItemPresentationDtoMappingTest {
+    private companion object {
+        // 2024-01-01T14:30:00Z
+        const val TAKE_OFFER_DATE = 1_704_119_400_000L
+    }
+
     private val maker = createMockUserProfile("Maker")
     private val taker = createMockUserProfile("Taker")
     private val mediator = createMockUserProfile("Mediator")
@@ -49,15 +57,7 @@ class TradeItemPresentationDtoMappingTest {
 
         val model = dto.toDomain()
 
-        assertEquals("2024-01-01", model.formattedDate)
-        assertEquals("12:30", model.formattedTime)
         assertEquals("BTC/USD", model.market)
-        assertEquals(9_500_000L, model.price)
-        assertEquals("95,000 USD", model.formattedPrice)
-        assertEquals(100_000L, model.baseAmount)
-        assertEquals("0.001 BTC", model.formattedBaseAmount)
-        assertEquals(9_500L, model.quoteAmount)
-        assertEquals("95 USD", model.formattedQuoteAmount)
         assertEquals("MAIN_CHAIN", model.bitcoinSettlementMethod)
         assertEquals("Bitcoin", model.bitcoinSettlementMethodDisplayString)
         assertEquals("ZELLE", model.fiatPaymentMethod)
@@ -68,6 +68,22 @@ class TradeItemPresentationDtoMappingTest {
         assertSame(maker, model.makerUserProfile)
         assertSame(taker, model.takerUserProfile)
         assertEquals("trade-1", model.bisqEasyTradeModel.id)
+    }
+
+    /**
+     * The node formats in its own timezone and locale. The model must show the contract's values
+     * formatted on this device, even when the node's strings and raw copies disagree with them.
+     */
+    @Test
+    fun `date amounts and price come from the trade not from the node's strings`() {
+        val model = createDto().toDomain()
+
+        assertEquals(100_000L, model.baseAmount)
+        assertEquals(9_500L, model.quoteAmount)
+        assertEquals(TradeDisplayFormatter.formatDateTime(TAKE_OFFER_DATE), model.formattedDateTime)
+        assertEquals(TradeDisplayFormatter.formatBaseAmount(100_000L), model.formattedBaseAmount)
+        assertEquals(TradeDisplayFormatter.formatQuoteAmount(9_500L), model.formattedQuoteAmount)
+        assertEquals(PriceFormatter.formatWithCode(model.bisqEasyTradeModel.contract.priceQuote), model.formattedPrice)
     }
 
     /**
@@ -123,15 +139,16 @@ class TradeItemPresentationDtoMappingTest {
             takerUserProfile = taker,
             mediatorUserProfile = mediator,
             directionalTitle = "Buy Bitcoin",
-            formattedDate = "2024-01-01",
-            formattedTime = "12:30",
+            // What a node in another timezone and locale sends, with raw copies that disagree
+            formattedDate = "Jan 1, 2024",
+            formattedTime = "6:43:21 AM",
             market = "BTC/USD",
-            price = 9_500_000L,
-            formattedPrice = "95,000 USD",
-            baseAmount = 100_000L,
-            formattedBaseAmount = "0.001 BTC",
-            quoteAmount = 9_500L,
-            formattedQuoteAmount = "95 USD",
+            price = 1L,
+            formattedPrice = "1.00 BTC/USD",
+            baseAmount = 1L,
+            formattedBaseAmount = "0.00000001",
+            quoteAmount = 1L,
+            formattedQuoteAmount = "0.01",
             bitcoinSettlementMethod = "MAIN_CHAIN",
             bitcoinSettlementMethodDisplayString = "Bitcoin",
             fiatPaymentMethod = "ZELLE",
@@ -166,7 +183,7 @@ class TradeItemPresentationDtoMappingTest {
     ) = BisqEasyTradeDto(
         contract =
             BisqEasyContractVO(
-                takeOfferDate = 0L,
+                takeOfferDate = TAKE_OFFER_DATE,
                 offer = offer,
                 maker = PartyVO(role = RoleEnum.MAKER, networkId = maker.networkId),
                 taker = PartyVO(role = RoleEnum.TAKER, networkId = taker.networkId),

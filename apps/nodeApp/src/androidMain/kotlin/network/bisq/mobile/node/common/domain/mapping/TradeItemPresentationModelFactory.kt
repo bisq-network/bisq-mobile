@@ -17,7 +17,6 @@
 package network.bisq.mobile.node.common.domain.mapping
 
 import bisq.contract.bisq_easy.BisqEasyContract
-import bisq.presentation.formatters.DateFormatter
 import bisq.trade.bisq_easy.BisqEasyTrade
 import bisq.trade.bisq_easy.BisqEasyTradeFormatter
 import bisq.user.profile.UserProfileService
@@ -30,7 +29,8 @@ import bisq.chat.bisq_easy.open_trades.BisqEasyOpenTradeChannel as Bisq2BisqEasy
 
 /**
  * Builds the shared model straight from the Bisq 2 types. The client reaches the same model from
- * `TradeItemPresentationDto`, which is a transport concern and lives in `apps/clientApp`.
+ * `TradeItemPresentationDto`, which is a transport concern and lives in `apps/clientApp`. The model
+ * derives and formats the date, amounts and price itself, the same way in both apps.
  */
 object TradeItemPresentationModelFactory {
     fun create(
@@ -42,16 +42,7 @@ object TradeItemPresentationModelFactory {
         val myUserProfile = userProfileService.getManagedUserProfile(channel.myUserIdentity.userProfile)
         val peersUserProfile = userProfileService.getManagedUserProfile(channel.peer)
         val contract: BisqEasyContract = trade.contract
-        val date = contract.takeOfferDate
-        val formattedDate: String = DateFormatter.formatDate(date)
-        val formattedTime: String = DateFormatter.formatTime(date)
         val market: String = trade.offer.market.toString()
-        val price: Long = contract.marketPrice
-        val priceString: String = BisqEasyTradeFormatter.formatPriceWithCode(trade)
-        val baseAmount: Long = contract.baseSideAmount
-        val baseAmountString: String = BisqEasyTradeFormatter.formatBaseSideAmount(trade)
-        val quoteAmount: Long = contract.quoteSideAmount
-        val quoteAmountString: String = BisqEasyTradeFormatter.formatQuoteSideAmount(trade)
         val bitcoinSettlementMethod: String = contract.baseSidePaymentMethodSpec.paymentMethodName
         val bitcoinSettlementMethodDisplayString: String = contract.baseSidePaymentMethodSpec.shortDisplayString
         val fiatPaymentMethod: String = contract.quoteSidePaymentMethodSpec.paymentMethodName
@@ -82,15 +73,7 @@ object TradeItemPresentationModelFactory {
             bisqEasyTradeModel = BisqEasyTradeModel(tradeVO),
             makerUserProfile = makerUserProfile,
             takerUserProfile = takerUserProfile,
-            formattedDate = formattedDate,
-            formattedTime = formattedTime,
             market = market,
-            price = price,
-            formattedPrice = priceString,
-            baseAmount = baseAmount,
-            formattedBaseAmount = baseAmountString,
-            quoteAmount = quoteAmount,
-            formattedQuoteAmount = quoteAmountString,
             bitcoinSettlementMethod = bitcoinSettlementMethod,
             bitcoinSettlementMethodDisplayString = bitcoinSettlementMethodDisplayString,
             fiatPaymentMethod = fiatPaymentMethod,

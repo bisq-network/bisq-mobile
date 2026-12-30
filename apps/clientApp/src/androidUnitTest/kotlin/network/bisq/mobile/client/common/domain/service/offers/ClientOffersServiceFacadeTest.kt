@@ -30,6 +30,7 @@ import network.bisq.mobile.client.common.domain.websocket.subscription.Modificat
 import network.bisq.mobile.client.common.domain.websocket.subscription.Topic
 import network.bisq.mobile.client.common.domain.websocket.subscription.WebSocketEventObserver
 import network.bisq.mobile.client.common.test_utils.ClientKoinIntegrationTestBase
+import network.bisq.mobile.data.model.market.MarketPriceItem
 import network.bisq.mobile.data.model.offerbook.MarketListItem
 import network.bisq.mobile.data.model.offerbook.OfferbookMarket
 import network.bisq.mobile.data.replicated.common.currency.MarketVO
@@ -41,12 +42,15 @@ import network.bisq.mobile.data.replicated.offer.DirectionEnum
 import network.bisq.mobile.data.replicated.offer.amount.spec.QuoteSideFixedAmountSpecVO
 import network.bisq.mobile.data.replicated.offer.bisq_easy.BisqEasyOfferVO
 import network.bisq.mobile.data.replicated.offer.price.spec.FixPriceSpecVO
+import network.bisq.mobile.data.replicated.offer.price.spec.FloatPriceSpecVO
+import network.bisq.mobile.data.replicated.offer.price.spec.PriceSpecVO
 import network.bisq.mobile.data.replicated.presentation.offerbook.OfferItemPresentationDto
 import network.bisq.mobile.data.replicated.security.keys.PubKeyVO
 import network.bisq.mobile.data.replicated.security.keys.PublicKeyVO
 import network.bisq.mobile.data.replicated.user.profile.createMockUserProfile
 import network.bisq.mobile.data.replicated.user.reputation.ReputationScoreVO
 import network.bisq.mobile.data.service.market_price.MarketPriceServiceFacade
+import network.bisq.mobile.data.service.offers.OfferFormattingUtil
 import network.bisq.mobile.data.service.user_profile.UserProfileServiceFacade
 import network.bisq.mobile.test.coroutines.StandardTestDispatcherProvider
 import network.bisq.mobile.test.coroutines.TrackingDefaultDispatcherProvider
@@ -67,6 +71,10 @@ class ClientOffersServiceFacadeTest : ClientKoinIntegrationTestBase() {
             override fun refreshSelectedFormattedMarketPrice() {}
 
             override fun selectMarket(marketListItem: MarketListItem) = Result.success(Unit)
+
+            fun setSelectedMarketPrice(item: MarketPriceItem) {
+                _selectedMarketPriceItem.value = item
+            }
         }
     private val apiGateway: OfferbookApiGateway = mockk(relaxed = true)
     private val json = Json { ignoreUnknownKeys = true }
@@ -792,6 +800,26 @@ class ClientOffersServiceFacadeTest : ClientKoinIntegrationTestBase() {
             assertEquals(false, facade.isOfferbookLoading.value)
         }
 
+    @Test
+    fun `market dependent offers show the current market price as soon as they are listed`() =
+        runTest {
+            val marketPrice = PriceQuoteVOFactory.fromPrice(100_000_0000L, brlMarket)
+            marketPriceServiceFacade.setSelectedMarketPrice(MarketPriceItem(brlMarket, marketPrice, ""))
+            coEvery { apiGateway.subscribeNumOffers() } returns WebSocketEventObserver()
+            coEvery { apiGateway.subscribeOffers() } returns WebSocketEventObserver() // never delivers
+            coEvery { apiGateway.getOffers("BRL") } returns
+                Result.success(listOf(buildOfferDto("float-offer", brlMarket, priceSpec = FloatPriceSpecVO(0.0))))
+
+            facade.activate()
+            runCurrent()
+            facade.selectOfferbookMarket(MarketListItem.from(brlMarket, numOffers = 1))
+            // Not past the price tick debounce: the list itself must apply the known market price
+            runCurrent()
+
+            val offer = facade.offerbookListItems.value.single()
+            assertEquals(OfferFormattingUtil.formatPrice(marketPrice), offer.formattedPrice.value)
+        }
+
     /**
      * The REST fast-path is best-effort: if the endpoint fails (e.g. not supported by the node),
      * we fall back to the OFFERS subscription exactly as before.
@@ -1346,6 +1374,7 @@ class ClientOffersServiceFacadeTest : ClientKoinIntegrationTestBase() {
         makerId: String = "id",
         date: Long = 0L,
         verdict: Boolean? = null,
+        priceSpec: PriceSpecVO = FixPriceSpecVO(PriceQuoteVOFactory.fromPrice(100_00L, market)),
     ): OfferItemPresentationDto {
         val makerNetworkId =
             NetworkIdVO(
@@ -1360,7 +1389,7 @@ class ClientOffersServiceFacadeTest : ClientKoinIntegrationTestBase() {
                 direction = DirectionEnum.BUY,
                 market = market,
                 amountSpec = QuoteSideFixedAmountSpecVO(100_00L),
-                priceSpec = FixPriceSpecVO(PriceQuoteVOFactory.fromPrice(100_00L, market)),
+                priceSpec = priceSpec,
                 protocolTypes = emptyList(),
                 baseSidePaymentMethodSpecs = emptyList(),
                 quoteSidePaymentMethodSpecs = emptyList(),
