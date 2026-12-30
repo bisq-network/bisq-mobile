@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import network.bisq.mobile.domain.model.AppVariant
 import network.bisq.mobile.domain.model.PlatformType
 import network.bisq.mobile.domain.service.device_security.DeviceSecurityWording
 import network.bisq.mobile.i18n.i18n
@@ -14,7 +15,7 @@ import kotlin.test.assertNull
 
 class DeviceSecurityWarningSheetUiTest : BisqComposeUiTestBase() {
     private fun copyFor(
-        app: DeviceSecurityAppVariant = DeviceSecurityAppVariant.CONNECT,
+        app: AppVariant = AppVariant.CONNECT,
         platform: PlatformType = PlatformType.ANDROID,
         wording: DeviceSecurityWording = DeviceSecurityWording.FIRST_DETECTION,
         origin: DeviceSecurityOrigin = DeviceSecurityOrigin.DASHBOARD,
@@ -31,7 +32,7 @@ class DeviceSecurityWarningSheetUiTest : BisqComposeUiTestBase() {
 
     @Test
     fun `node copy names identity keys and says rooted`() {
-        val copy = copyFor(app = DeviceSecurityAppVariant.NODE)
+        val copy = copyFor(app = AppVariant.NODE)
 
         assertEquals("mobile.deviceSecurity.title.rooted".i18n(), copy.title)
         assertEquals("mobile.deviceSecurity.body.node.rooted".i18n(), copy.body)
@@ -85,7 +86,7 @@ class DeviceSecurityWarningSheetUiTest : BisqComposeUiTestBase() {
     @Test
     fun `the copy has no missing translations`() {
         listOf(
-            copyFor(app = DeviceSecurityAppVariant.NODE, wording = DeviceSecurityWording.CHANGED_SINCE_SETUP),
+            copyFor(app = AppVariant.NODE, wording = DeviceSecurityWording.CHANGED_SINCE_SETUP),
             copyFor(platform = PlatformType.IOS, origin = DeviceSecurityOrigin.SETTINGS, isSuppressed = true),
         ).forEach { copy ->
             listOfNotNull(copy.title, copy.changedLead, copy.body, copy.gotIt, copy.dontShowAgain, copy.suppressedNote)

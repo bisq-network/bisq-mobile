@@ -6,4 +6,6 @@ sealed interface MiscItemsUiAction {
     data class OnMenuItemClick(
         val route: NavRoute,
     ) : MiscItemsUiAction
+
+    data object OnShutdownClick : MiscItemsUiAction
 }

@@ -18,6 +18,7 @@ import network.bisq.mobile.presentation.common.ui.components.molecules.ITopBarPr
 import network.bisq.mobile.presentation.common.ui.components.molecules.PreviewTopBarPresenter
 import network.bisq.mobile.presentation.common.ui.navigation.NavRoute
 import network.bisq.mobile.presentation.main.MainPresenter
+import network.bisq.mobile.presentation.shutdown.ShutdownCoordinator
 import network.bisq.mobile.test.fixtures.testCommunityHubService
 import network.bisq.mobile.test.presentation.compose.PresentationKoinComposeTestBase
 import org.junit.Test
@@ -55,6 +56,7 @@ class SupportScreenUiTest : PresentationKoinComposeTestBase() {
                         mockk<VersionProvider>(relaxed = true),
                         mockk<DeviceInfoProvider>(relaxed = true),
                         testCommunityHubService(enabled = enabledSegments),
+                        mockk<ShutdownCoordinator>(relaxed = true),
                     )
                 }
             },

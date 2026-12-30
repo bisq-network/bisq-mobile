@@ -4,15 +4,22 @@ import bisqapps.shared.presentation.generated.resources.Res
 import bisqapps.shared.presentation.generated.resources.nav_settings
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
 import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceUntilIdle
+import network.bisq.mobile.data.utils.getPlatformInfo
+import network.bisq.mobile.domain.model.AppVariant
+import network.bisq.mobile.domain.model.PlatformInfo
+import network.bisq.mobile.domain.model.PlatformType
 import network.bisq.mobile.domain.service.community.CommunityHubService
 import network.bisq.mobile.domain.service.community.CommunitySegment
 import network.bisq.mobile.i18n.UiString
 import network.bisq.mobile.presentation.common.ui.navigation.NavRoute
 import network.bisq.mobile.presentation.main.MainPresenter
+import network.bisq.mobile.presentation.shutdown.ShutdownCoordinator
 import network.bisq.mobile.test.presentation.coroutines.PresentationKoinTestBase
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -23,6 +30,7 @@ import kotlin.test.assertTrue
 class MiscItemsPresenterTest : PresentationKoinTestBase() {
     private lateinit var mainPresenter: MainPresenter
     private lateinit var presenter: MiscItemsPresenter
+    private val shutdownCoordinator: ShutdownCoordinator = mockk(relaxed = true)
 
     override fun onKoinReady() {
         mainPresenter = mockk(relaxed = true)
@@ -33,7 +41,7 @@ class MiscItemsPresenterTest : PresentationKoinTestBase() {
             every { liveSegments } returns MutableStateFlow(emptySet())
         }
 
-    private fun createPresenter(): MiscItemsPresenter = TestMiscItemsPresenter(communityHubService, mainPresenter)
+    private fun createPresenter(appVariant: AppVariant = AppVariant.NODE): MiscItemsPresenter = TestMiscItemsPresenter(communityHubService, mainPresenter, shutdownCoordinator, appVariant)
 
     private fun ignoredUsersItem(): MenuItem =
         presenter.uiState.value.sections
@@ -116,7 +124,13 @@ class MiscItemsPresenterTest : PresentationKoinTestBase() {
                     .first { it.title.key == "mobile.more.section.app" }
             val appLabels = appSection.items.map { it.label.key }
             assertEquals(
-                listOf("mobile.more.settings", "mobile.more.custom", "mobile.more.network", "mobile.more.resources"),
+                listOf(
+                    "mobile.more.settings",
+                    "mobile.more.custom",
+                    "mobile.more.network",
+                    "mobile.more.resources",
+                    "mobile.more.shutdown.node",
+                ),
                 appLabels,
             )
         }
@@ -135,6 +149,59 @@ class MiscItemsPresenterTest : PresentationKoinTestBase() {
             assertTrue(hasNetworkItem())
         }
 
+    private fun appSectionItems(): List<MenuItem> =
+        presenter.uiState.value.sections
+            .first { it.title.key == "mobile.more.section.app" }
+            .items
+
+    @Test
+    fun `on Android the app section ends with a shut down row that runs in place`() =
+        runTest {
+            presenter = createPresenter(AppVariant.CONNECT)
+
+            presenter.onViewAttached()
+            advanceUntilIdle()
+
+            val last = appSectionItems().last()
+            assertEquals("mobile.more.shutdown.connect", last.label.key)
+            assertEquals(MiscItemsUiAction.OnShutdownClick, last.action)
+            assertEquals(null, last.route)
+        }
+
+    @Test
+    fun `when the shut down row is clicked then shutdown is requested`() =
+        runTest {
+            presenter = createPresenter()
+            presenter.onViewAttached()
+            advanceUntilIdle()
+
+            presenter.onAction(MiscItemsUiAction.OnShutdownClick)
+            advanceUntilIdle()
+
+            verify(exactly = 1) { shutdownCoordinator.requestShutdown() }
+        }
+
+    @Test
+    fun `on iOS there is no shut down row`() =
+        runTest {
+            mockkStatic(PLATFORM_ABSTRACTIONS)
+            try {
+                every { getPlatformInfo() } returns
+                    object : PlatformInfo {
+                        override val name = "iOS"
+                        override val type = PlatformType.IOS
+                    }
+                presenter = createPresenter()
+
+                presenter.onViewAttached()
+                advanceUntilIdle()
+
+                assertTrue(appSectionItems().none { it.action == MiscItemsUiAction.OnShutdownClick })
+            } finally {
+                unmockkStatic(PLATFORM_ABSTRACTIONS)
+            }
+        }
+
     /**
      * Minimal concrete subclass providing the two abstract hooks so the shared behaviour can be exercised
      * without pulling in per-app resource/BuildConfig dependencies.
@@ -142,7 +209,9 @@ class MiscItemsPresenterTest : PresentationKoinTestBase() {
     private class TestMiscItemsPresenter(
         communityHubService: CommunityHubService,
         mainPresenter: MainPresenter,
-    ) : MiscItemsPresenter(communityHubService, mainPresenter) {
+        shutdownCoordinator: ShutdownCoordinator,
+        appVariant: AppVariant,
+    ) : MiscItemsPresenter(communityHubService, mainPresenter, shutdownCoordinator, appVariant) {
         override fun getPaymentAccountNavRoute(): NavRoute = NavRoute.PaymentAccounts
 
         override fun addCustomSettings(appItems: MutableList<MenuItem>): List<MenuItem> {
@@ -173,7 +242,7 @@ class MiscItemsPresenterTest : PresentationKoinTestBase() {
             assertNotNull(contactsItem, "My Contacts row should be present when CONTACTS is live")
             assertEquals(CommunitySegment.CONTACTS.name, (contactsItem.route as NavRoute.CommunityHub).initialSegment)
 
-            presenter.onAction(MiscItemsUiAction.OnMenuItemClick(contactsItem.route))
+            presenter.onAction(contactsItem.action)
             advanceUntilIdle()
         }
 
@@ -189,4 +258,8 @@ class MiscItemsPresenterTest : PresentationKoinTestBase() {
                     .flatMap { it.items }
             assertTrue(items.none { it.route is NavRoute.CommunityHub }, "My Contacts row must be hidden while CONTACTS is gated off")
         }
+
+    private companion object {
+        const val PLATFORM_ABSTRACTIONS = "network.bisq.mobile.data.utils.PlatformDomainAbstractions_androidKt"
+    }
 }

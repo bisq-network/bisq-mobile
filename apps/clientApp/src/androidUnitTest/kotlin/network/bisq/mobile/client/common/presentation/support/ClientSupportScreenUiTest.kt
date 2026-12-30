@@ -16,6 +16,7 @@ import network.bisq.mobile.presentation.common.ui.components.context.ExternalUrl
 import network.bisq.mobile.presentation.common.ui.components.context.LocalExternalUrlOpener
 import network.bisq.mobile.presentation.main.MainPresenter
 import network.bisq.mobile.presentation.settings.support.SupportPresenter
+import network.bisq.mobile.presentation.shutdown.ShutdownCoordinator
 import network.bisq.mobile.test.fixtures.testCommunityHubService
 import org.junit.Test
 import org.koin.core.module.Module
@@ -59,6 +60,7 @@ class ClientSupportScreenUiTest : ClientInjectComposeUiTestBase() {
                         // the fixture; its own default test dispatcher is what keeps the service's
                         // stateIn scope off Dispatchers.Default.
                         testCommunityHubService(enabled = enabledSegments),
+                        mockk<ShutdownCoordinator>(relaxed = true),
                     )
                 }
             },

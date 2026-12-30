@@ -15,7 +15,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import network.bisq.mobile.data.utils.ResourceUtils
 import network.bisq.mobile.domain.utils.Logging
-import network.bisq.mobile.i18n.i18n
 import network.bisq.mobile.presentation.common.ui.navigation.NavRoute
 import org.koin.android.ext.android.get
 
@@ -43,17 +42,12 @@ open class ForegroundService :
         try {
             val notificationController: NotificationControllerImpl = get()
 
-            val contentPendingIntent =
-                notificationController.createNavDeepLinkPendingIntent(NavRoute.TabMyTrades(NavRoute.TabMyTrades.TAB_OPEN))
-
-            NotificationCompat
-                .Builder(this, NotificationChannels.BISQ_SERVICE)
-                .setContentTitle("mobile.bisqService.title".i18n())
-                .setContentText("mobile.bisqService.subTitle".i18n())
-                .setSmallIcon(ResourceUtils.getNotifResId(applicationContext))
-                .setOngoing(true)
-                .setContentIntent(contentPendingIntent)
-                .build()
+            ServiceNotification.build(
+                context = this,
+                smallIcon = ResourceUtils.getNotifResId(applicationContext),
+                contentIntent = notificationController.createNavDeepLinkPendingIntent(NavRoute.TabMyTrades(NavRoute.TabMyTrades.TAB_OPEN)),
+                shutdownIntent = notificationController.createShutdownPendingIntent(),
+            )
         } catch (e: Exception) {
             log.e(e) { "Failed to create full service notification, falling back to minimal" }
             // Return a minimal notification as fallback

@@ -1,6 +1,7 @@
 package network.bisq.mobile.presentation.tabs.more
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -77,6 +78,48 @@ class MiscItemsContentUiTest : BisqComposeUiTestBase() {
         assertEquals(MiscItemsUiAction.OnMenuItemClick(NavRoute.IgnoredUsers), capturedAction)
     }
 
+    @Test
+    fun `when an in-place action row is clicked then dispatches its action`() {
+        var capturedAction: MiscItemsUiAction? = null
+        setTestContent(uiState = singleItemUiState(shutdownItem()), onAction = { capturedAction = it })
+        composeTestRule.waitForIdle()
+
+        composeTestRule
+            .onNodeWithText("mobile.more.shutdown.node".i18n())
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        assertEquals(MiscItemsUiAction.OnShutdownClick, capturedAction)
+    }
+
+    @Test
+    fun `an in-place action row shows no chevron`() {
+        setTestContent(uiState = singleItemUiState(shutdownItem()))
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithContentDescription(CHEVRON).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a navigation row shows a chevron`() {
+        setTestContent(uiState = singleItemUiState(MenuItem(UiString("mobile.more.settings"), Res.drawable.nav_settings, NavRoute.Settings)))
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithContentDescription(CHEVRON).assertIsDisplayed()
+    }
+
+    private fun shutdownItem() =
+        MenuItem(
+            label = UiString("mobile.more.shutdown.node"),
+            icon = Res.drawable.nav_settings,
+            action = MiscItemsUiAction.OnShutdownClick,
+        )
+
+    private fun singleItemUiState(item: MenuItem) =
+        MiscItemsUiState(
+            sections = listOf(MenuSection(title = UiString("mobile.more.section.app"), items = listOf(item))),
+        )
+
     private fun sampleUiState() =
         MiscItemsUiState(
             sections =
@@ -110,4 +153,8 @@ class MiscItemsContentUiTest : BisqComposeUiTestBase() {
                     ),
                 ),
         )
+
+    private companion object {
+        const val CHEVRON = "Right arrow icon"
+    }
 }

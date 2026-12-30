@@ -5,5 +5,5 @@ sealed interface SupportUiAction {
 
     data object OnRestartApp : SupportUiAction
 
-    data object OnTerminateApp : SupportUiAction
+    data object OnShutdownClick : SupportUiAction
 }

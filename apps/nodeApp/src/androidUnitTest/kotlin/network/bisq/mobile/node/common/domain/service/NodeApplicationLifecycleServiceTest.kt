@@ -1,6 +1,7 @@
 package network.bisq.mobile.node.common.domain.service
 
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -9,6 +10,8 @@ import network.bisq.mobile.data.service.network.NetworkServiceFacade
 import network.bisq.mobile.data.service.settings.SettingsServiceFacade
 import network.bisq.mobile.node.common.test_utils.NodeKoinIntegrationTestBase
 import network.bisq.mobile.presentation.common.service.OpenTradesNotificationService
+import network.bisq.mobile.presentation.common.service.PrivateChatNotificationService
+import network.bisq.mobile.presentation.common.service.PublicChatNotificationService
 import org.junit.Test
 import java.util.Collections
 import java.util.concurrent.CompletableFuture
@@ -43,6 +46,8 @@ class NodeApplicationLifecycleServiceTest : NodeKoinIntegrationTestBase() {
         mockk(relaxed = true) {
             every { startService() } answers { events += "start foreground service" }
         }
+    private val privateChatNotificationService: PrivateChatNotificationService = mockk(relaxed = true)
+    private val publicChatNotificationService: PublicChatNotificationService = mockk(relaxed = true)
     private val applicationBootstrapFacade: ApplicationBootstrapFacade =
         mockk(relaxed = true) {
             coEvery { activate() } answers { events += "activate bootstrap facade" }
@@ -64,8 +69,8 @@ class NodeApplicationLifecycleServiceTest : NodeKoinIntegrationTestBase() {
             tradeChatMessagesServiceFacade = mockk(relaxed = true),
             privateChatServiceFacade = mockk(relaxed = true),
             publicChatServiceFacade = mockk(relaxed = true),
-            privateChatNotificationService = mockk(relaxed = true),
-            publicChatNotificationService = mockk(relaxed = true),
+            privateChatNotificationService = privateChatNotificationService,
+            publicChatNotificationService = publicChatNotificationService,
             communityUnreadCountAggregator = mockk(relaxed = true),
             offersBelowReputationService = mockk(relaxed = true),
             languageServiceFacade = mockk(relaxed = true),
@@ -123,5 +128,18 @@ class NodeApplicationLifecycleServiceTest : NodeKoinIntegrationTestBase() {
                 ),
                 events.toList(),
             )
+        }
+
+    @Test
+    fun `deactivation stops all three notification services`() =
+        runTest {
+            val service = lifecycleService()
+            service.activate()
+
+            service.deactivate()
+
+            coVerify(exactly = 1) { openTradesNotificationService.stopNotificationService() }
+            coVerify(exactly = 1) { privateChatNotificationService.stopNotificationService() }
+            coVerify(exactly = 1) { publicChatNotificationService.stopNotificationService() }
         }
 }

@@ -1,6 +1,7 @@
 package network.bisq.mobile.presentation.common.service
 
 import io.mockk.Runs
+import io.mockk.clearMocks
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
@@ -10,6 +11,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import network.bisq.mobile.data.replicated.presentation.open_trades.TradeItemPresentationModel
 import network.bisq.mobile.data.replicated.trade.bisq_easy.BisqEasyTradeModel
@@ -62,7 +64,29 @@ class OpenTradesNotificationServiceLifecycleTest : PresentationKoinTestBase() {
                 tradeChatMessagesServiceFacade = mockk(relaxed = true),
                 userProfileServiceFacade = userProfileServiceFacade,
                 appForegroundController = appForegroundController,
+                // Virtual time: on the real default dispatcher its observer would call the shared controller
+                // mock about a second into whichever test is running.
+                dispatcher = testDispatcher,
             )
+    }
+
+    /**
+     * A service of the test's own. The one built in [onSetup] is stopped first and the shared mocks forgotten, so
+     * its foreground handling can't add calls to what the test counts.
+     */
+    private suspend fun TestScope.isolatedService(): OpenTradesNotificationService {
+        service.stopNotificationService()
+        advanceUntilIdle()
+        clearMocks(notificationController, foregroundServiceController, answers = false)
+        return OpenTradesNotificationService(
+            notificationController = notificationController,
+            foregroundServiceController = foregroundServiceController,
+            tradesServiceFacade = tradesServiceFacade,
+            tradeChatMessagesServiceFacade = mockk(relaxed = true),
+            userProfileServiceFacade = userProfileServiceFacade,
+            appForegroundController = appForegroundController,
+            dispatcher = testDispatcher,
+        )
     }
 
     @Test
@@ -146,22 +170,33 @@ class OpenTradesNotificationServiceLifecycleTest : PresentationKoinTestBase() {
             verify(exactly = 1) { foregroundServiceController.refreshNotification() }
         }
 
+    /**
+     * Android 14+ lets the user swipe the foreground notification away, which also hides its shut down
+     * action. Coming back to the app puts it back.
+     */
+    @Test
+    fun `returning to the foreground re-posts the service notification`() =
+        runTest {
+            val isForeground = MutableStateFlow(false)
+            every { appForegroundController.isForeground } returns isForeground
+            val restartable = isolatedService()
+            restartable.setKeepProcessAlive(true)
+            advanceUntilIdle()
+            verify(exactly = 0) { foregroundServiceController.refreshNotification() }
+
+            isForeground.value = true
+            advanceUntilIdle()
+
+            verify(exactly = 1) { foregroundServiceController.refreshNotification() }
+        }
+
     /** Every re-pairing stops the service and starts it again, and background notifications must still arm. */
     @Test
     fun `observers arm on the next background transition after a stop and start`() =
         runTest {
             val isForeground = MutableStateFlow(true)
             every { appForegroundController.isForeground } returns isForeground
-            val restartable =
-                OpenTradesNotificationService(
-                    notificationController = notificationController,
-                    foregroundServiceController = foregroundServiceController,
-                    tradesServiceFacade = tradesServiceFacade,
-                    tradeChatMessagesServiceFacade = mockk(relaxed = true),
-                    userProfileServiceFacade = userProfileServiceFacade,
-                    appForegroundController = appForegroundController,
-                    dispatcher = testDispatcher,
-                )
+            val restartable = isolatedService()
             advanceUntilIdle()
 
             restartable.stopNotificationService()
@@ -179,16 +214,7 @@ class OpenTradesNotificationServiceLifecycleTest : PresentationKoinTestBase() {
         runTest {
             val isForeground = MutableStateFlow(false)
             every { appForegroundController.isForeground } returns isForeground
-            val restartable =
-                OpenTradesNotificationService(
-                    notificationController = notificationController,
-                    foregroundServiceController = foregroundServiceController,
-                    tradesServiceFacade = tradesServiceFacade,
-                    tradeChatMessagesServiceFacade = mockk(relaxed = true),
-                    userProfileServiceFacade = userProfileServiceFacade,
-                    appForegroundController = appForegroundController,
-                    dispatcher = testDispatcher,
-                )
+            val restartable = isolatedService()
             advanceUntilIdle()
 
             restartable.stopNotificationService()
@@ -211,15 +237,7 @@ class OpenTradesNotificationServiceLifecycleTest : PresentationKoinTestBase() {
             every { appForegroundController.isForeground } returns MutableStateFlow(false)
             val onTrades = slot<suspend (List<TradeItemPresentationModel>) -> Unit>()
             every { foregroundServiceController.registerObserver(openTrades, capture(onTrades)) } just Runs
-            OpenTradesNotificationService(
-                notificationController = notificationController,
-                foregroundServiceController = foregroundServiceController,
-                tradesServiceFacade = tradesServiceFacade,
-                tradeChatMessagesServiceFacade = mockk(relaxed = true),
-                userProfileServiceFacade = userProfileServiceFacade,
-                appForegroundController = appForegroundController,
-                dispatcher = testDispatcher,
-            )
+            isolatedService()
             advanceUntilIdle()
             val trade = trade("trade-1")
             openTrades.value = listOf(trade)

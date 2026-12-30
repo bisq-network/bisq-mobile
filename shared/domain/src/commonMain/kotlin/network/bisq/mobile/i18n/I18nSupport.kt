@@ -105,12 +105,15 @@ fun String.i18n(vararg arguments: Any): String {
 fun String.i18nPlural(number: Int): String {
     val pluralKey =
         when {
-            number == 1 && has("$this.1") -> "$this.1"
-            number == 0 && has("$this.0") -> "$this.0"
+            number == 1 && hasInLanguageOrEnglish("$this.1") -> "$this.1"
+            number == 0 && hasInLanguageOrEnglish("$this.0") -> "$this.0"
             else -> "$this.*"
         }
     return pluralKey.i18n(number)
 }
+
+// A key not translated yet falls back to English, so its plural forms have to be looked up there too.
+private fun hasInLanguageOrEnglish(key: String): Boolean = has(key) || GeneratedResourceBundles_en.bundles.values.any { it.containsKey(key) }
 
 fun has(key: String): Boolean = bundles.firstOrNull { it.containsKey(key) } != null
 

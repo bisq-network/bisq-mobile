@@ -9,6 +9,7 @@ import kotlinx.coroutines.launch
 import network.bisq.mobile.data.model.DeviceSecurityBaseline
 import network.bisq.mobile.data.service.bootstrap.ApplicationBootstrapFacade
 import network.bisq.mobile.data.utils.getPlatformInfo
+import network.bisq.mobile.domain.model.AppVariant
 import network.bisq.mobile.domain.model.PlatformType
 import network.bisq.mobile.domain.repository.SettingsRepository
 import network.bisq.mobile.domain.service.device_security.DeviceIntegrity
@@ -29,7 +30,7 @@ open class DeviceSecurityPresenter(
     mainPresenter: MainPresenter,
     private val deviceSecurityService: DeviceSecurityService,
     private val settingsRepository: SettingsRepository,
-    appVariant: DeviceSecurityAppVariant,
+    appVariant: AppVariant,
     platformType: PlatformType = getPlatformInfo().type,
     private val isDemoMode: () -> Boolean = { ApplicationBootstrapFacade.isDemo },
 ) : BasePresenter(mainPresenter) {

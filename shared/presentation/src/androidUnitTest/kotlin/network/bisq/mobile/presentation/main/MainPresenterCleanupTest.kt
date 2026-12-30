@@ -21,15 +21,16 @@ import network.bisq.mobile.test.presentation.coroutines.PlatformPresentationKoin
 import kotlin.test.Test
 
 /**
- * Tests that MainPresenter cleanup paths execute without blocking the main thread.
- * Verifies the fix for iOS CA Fence hang (issue #1225).
+ * Tests MainPresenter teardown. On Android, destroying the activity must leave the notification
+ * service running, since the process (and with it the node or connection) outlives the activity.
+ * On iOS, cleanup stops it without blocking the main thread, which avoids a CA Fence hang.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainPresenterCleanupTest : PlatformPresentationKoinTestBase() {
     override val testDispatcher: TestDispatcher = UnconfinedTestDispatcher()
 
     @Test
-    fun `onDestroy calls cleanupNotificationService without blocking`() =
+    fun `when destroyed on Android then the notification service keeps running`() =
         runBlocking {
             val notificationService = mockk<OpenTradesNotificationService>(relaxed = true)
             val presenter =
@@ -37,9 +38,8 @@ class MainPresenterCleanupTest : PlatformPresentationKoinTestBase() {
                     openTradesNotificationService = notificationService,
                 )
             presenter.onDestroy()
-            // Allow fire-and-forget coroutine to complete
             delay(100)
-            coVerify { notificationService.stopNotificationService() }
+            coVerify(exactly = 0) { notificationService.stopNotificationService() }
         }
 
     @Test
@@ -52,20 +52,6 @@ class MainPresenterCleanupTest : PlatformPresentationKoinTestBase() {
             delay(100)
             verify(exactly = 1) { globalUiManager.reset() }
             verify(exactly = 0) { globalUiManager.dispose() }
-        }
-
-    @Test
-    fun `onDestroy completes without error when notification service throws`() =
-        runBlocking {
-            val notificationService = mockk<OpenTradesNotificationService>()
-            coEvery { notificationService.stopNotificationService() } throws RuntimeException("Service error")
-            val presenter =
-                MainPresenterTestFactory.create(
-                    openTradesNotificationService = notificationService,
-                )
-            // Should not throw even if notification service fails
-            presenter.onDestroy()
-            delay(100)
         }
 
     @Test

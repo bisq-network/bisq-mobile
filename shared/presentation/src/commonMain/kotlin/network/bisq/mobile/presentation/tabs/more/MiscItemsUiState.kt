@@ -13,8 +13,19 @@ data class MenuSection(
     val items: List<MenuItem>,
 )
 
+/** A row of the More tab; tapping it dispatches [action]. */
 data class MenuItem(
     val label: UiString,
     val icon: DrawableResource,
-    val route: NavRoute,
-)
+    val action: MiscItemsUiAction,
+) {
+    constructor(
+        label: UiString,
+        icon: DrawableResource,
+        route: NavRoute,
+    ) : this(label, icon, MiscItemsUiAction.OnMenuItemClick(route))
+
+    /** Where the row navigates to, or null when it runs an action in place. */
+    val route: NavRoute?
+        get() = (action as? MiscItemsUiAction.OnMenuItemClick)?.route
+}

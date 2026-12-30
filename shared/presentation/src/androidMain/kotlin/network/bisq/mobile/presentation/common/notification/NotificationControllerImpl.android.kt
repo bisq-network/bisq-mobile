@@ -18,6 +18,7 @@ import network.bisq.mobile.presentation.common.notification.model.toNotification
 import network.bisq.mobile.presentation.common.notification.model.toPublicNotification
 import network.bisq.mobile.presentation.common.ui.navigation.DeepLinkableRoute
 import network.bisq.mobile.presentation.common.ui.navigation.NavRoute
+import network.bisq.mobile.presentation.shutdown.ShutdownIntent
 
 class NotificationControllerImpl(
     private val appForegroundController: AppForegroundController,
@@ -172,5 +173,18 @@ class NotificationControllerImpl(
             )
 
         return pendingIntent
+    }
+
+    fun createShutdownPendingIntent(): PendingIntent {
+        val intent =
+            ShutdownIntent.markAsRequest(Intent(context, activityClassForIntents)).apply {
+                flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }
+        return PendingIntent.getActivity(
+            context,
+            ShutdownIntent.ACTION.hashCode(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
     }
 }

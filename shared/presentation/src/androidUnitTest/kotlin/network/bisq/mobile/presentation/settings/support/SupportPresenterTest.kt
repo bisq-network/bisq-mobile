@@ -13,6 +13,7 @@ import network.bisq.mobile.domain.utils.VersionProvider
 import network.bisq.mobile.i18n.I18nSupport
 import network.bisq.mobile.presentation.common.ui.navigation.NavRoute
 import network.bisq.mobile.presentation.main.MainPresenter
+import network.bisq.mobile.presentation.shutdown.ShutdownCoordinator
 import network.bisq.mobile.test.fixtures.testCommunityHubService
 import network.bisq.mobile.test.presentation.coroutines.PresentationKoinTestBase
 import kotlin.test.Test
@@ -26,6 +27,7 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalCoroutinesApi::class)
 class SupportPresenterTest : PresentationKoinTestBase() {
     private lateinit var mainPresenter: MainPresenter
+    private val shutdownCoordinator: ShutdownCoordinator = mockk(relaxed = true)
 
     override fun onKoinReady() {
         // onViewAttached resolves the GitHub issue body, and PresentationKoinTestBase does not set
@@ -44,6 +46,7 @@ class SupportPresenterTest : PresentationKoinTestBase() {
             mockk<VersionProvider>(relaxed = true),
             mockk<DeviceInfoProvider>(relaxed = true),
             hubService,
+            shutdownCoordinator,
         )
     }
 
@@ -119,5 +122,17 @@ class SupportPresenterTest : PresentationKoinTestBase() {
             advanceUntilIdle()
 
             verify { navigationManager.navigate(NavRoute.SupportChannel, any(), any()) }
+        }
+
+    @Test
+    fun `shutting down goes through the shutdown coordinator`() =
+        runTest {
+            val presenter = createAttachedPresenter(enabled = setOf(CommunitySegment.DISCUSSIONS))
+
+            presenter.onAction(SupportUiAction.OnShutdownClick)
+            advanceUntilIdle()
+
+            verify(exactly = 1) { shutdownCoordinator.requestShutdown() }
+            verify(exactly = 0) { mainPresenter.onTerminateApp() }
         }
 }

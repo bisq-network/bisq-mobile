@@ -7,6 +7,8 @@ import network.bisq.mobile.domain.utils.CoroutineExceptionHandlerSetup
 import network.bisq.mobile.domain.utils.Logging
 import network.bisq.mobile.presentation.common.ui.error.GenericErrorHandler
 import network.bisq.mobile.presentation.common.ui.navigation.ExternalUriHandler
+import network.bisq.mobile.presentation.shutdown.ShutdownCoordinator
+import network.bisq.mobile.presentation.shutdown.ShutdownIntent
 import org.koin.android.ext.android.inject
 
 /**
@@ -17,6 +19,7 @@ abstract class MainActivity :
     Logging {
     private val presenter: MainPresenter by inject()
     private val exceptionHandlerSetup: CoroutineExceptionHandlerSetup by inject()
+    private val shutdownCoordinator: ShutdownCoordinator by inject()
 
     init {
         GenericErrorHandler.init()
@@ -43,9 +46,18 @@ abstract class MainActivity :
         }
     }
 
+    /** The foreground notification's "Shut down" action, asking first while trades are active. */
+    private fun handleShutdownIntent(intent: Intent?) {
+        if (ShutdownIntent.isShutdownRequest(intent)) {
+            log.i { "Shut down requested from the service notification" }
+            shutdownCoordinator.requestShutdown()
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
+        handleShutdownIntent(intent)
         handleDeepLinkIntent(intent)
-        val sanitizedIntent = sanitizeDeepLinkIntent(intent)
+        val sanitizedIntent = ShutdownIntent.consume(sanitizeDeepLinkIntent(intent))
         setIntent(sanitizedIntent)
         super.onNewIntent(sanitizedIntent)
     }
@@ -65,8 +77,10 @@ abstract class MainActivity :
         // Set up coroutine exception handler after DI is initialized
         GenericErrorHandler.setupCoroutineExceptionHandler(exceptionHandlerSetup)
 
+        // A recreated activity still carries the intent it was launched with: only act on a fresh launch.
+        if (savedInstanceState == null) handleShutdownIntent(intent)
         handleDeepLinkIntent(intent)
-        intent?.let { intent = sanitizeDeepLinkIntent(it) }
+        intent?.let { intent = ShutdownIntent.consume(sanitizeDeepLinkIntent(it)) }
 
         presenter.attachView(this)
     }

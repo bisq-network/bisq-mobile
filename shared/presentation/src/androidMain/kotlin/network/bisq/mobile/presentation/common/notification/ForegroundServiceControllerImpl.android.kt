@@ -53,8 +53,6 @@ class ForegroundServiceControllerImpl(
     }
 
     override fun stopService() {
-        // TODO if we ever implement Live notifications even if app was killed
-        //  we need to leave the service running if the user is ok with it
         if (isRunning) {
             log.i { "Stopping ForegroundService" }
             val intent = Intent(context, ForegroundService::class.java)

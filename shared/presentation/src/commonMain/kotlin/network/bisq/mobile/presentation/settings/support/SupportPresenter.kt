@@ -16,12 +16,14 @@ import network.bisq.mobile.presentation.common.ui.base.BasePresenter
 import network.bisq.mobile.presentation.common.ui.navigation.NavRoute
 import network.bisq.mobile.presentation.common.ui.utils.BisqLinks
 import network.bisq.mobile.presentation.main.MainPresenter
+import network.bisq.mobile.presentation.shutdown.ShutdownCoordinator
 
 class SupportPresenter(
     mainPresenter: MainPresenter,
     private val versionProvider: VersionProvider,
     private val deviceInfoProvider: DeviceInfoProvider,
     private val communityHubService: CommunityHubService,
+    private val shutdownCoordinator: ShutdownCoordinator,
 ) : BasePresenter(mainPresenter) {
     // Availability seeded synchronously from the service's current value (stateIn Eagerly), the
     // way CommunityHubPresenter seeds its own state: this presenter is a Koin factory behind
@@ -55,7 +57,7 @@ class SupportPresenter(
         when (action) {
             SupportUiAction.OnOpenSupportChannel -> navigateTo(NavRoute.SupportChannel)
             SupportUiAction.OnRestartApp -> restartApp()
-            SupportUiAction.OnTerminateApp -> terminateApp()
+            SupportUiAction.OnShutdownClick -> shutdownCoordinator.requestShutdown()
         }
     }
 }

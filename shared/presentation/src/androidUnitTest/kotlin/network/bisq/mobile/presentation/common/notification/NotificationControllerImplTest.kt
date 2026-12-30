@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import network.bisq.mobile.data.service.AppForegroundController
 import network.bisq.mobile.i18n.I18nSupport
 import network.bisq.mobile.presentation.common.notification.model.android.AndroidLockScreenPolicy
+import network.bisq.mobile.presentation.shutdown.ShutdownIntent
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -21,6 +22,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * What a posted notification reveals on a secure lock screen.
@@ -54,6 +56,17 @@ class NotificationControllerImplTest {
         every { appForegroundController.isForeground } returns MutableStateFlow(false)
 
         controller = NotificationControllerImpl(appForegroundController, Application::class.java)
+    }
+
+    @Test
+    fun `the shut down pending intent opens the activity with the shut down action`() {
+        val pendingIntent = controller.createShutdownPendingIntent()
+
+        val shadow = Shadows.shadowOf(pendingIntent)
+        assertTrue(shadow.isActivity, "must go through the activity, Android 12+ blocks trampolines")
+        assertTrue(shadow.isImmutable)
+        assertTrue(ShutdownIntent.isShutdownRequest(shadow.savedIntent), "must carry the app's shut down token")
+        assertEquals(Application::class.java.name, shadow.savedIntent.component?.className)
     }
 
     @Test

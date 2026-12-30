@@ -8,6 +8,7 @@ import bisqapps.shared.presentation.generated.resources.nav_network
 import bisqapps.shared.presentation.generated.resources.nav_reputation
 import bisqapps.shared.presentation.generated.resources.nav_resources
 import bisqapps.shared.presentation.generated.resources.nav_settings
+import bisqapps.shared.presentation.generated.resources.nav_shutdown
 import bisqapps.shared.presentation.generated.resources.nav_support
 import bisqapps.shared.presentation.generated.resources.nav_user
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,16 +19,20 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import network.bisq.mobile.domain.analytics.AnalyticsEvent
+import network.bisq.mobile.domain.model.AppVariant
 import network.bisq.mobile.domain.service.community.CommunityHubService
 import network.bisq.mobile.domain.service.community.CommunitySegment
 import network.bisq.mobile.i18n.UiString
 import network.bisq.mobile.presentation.common.ui.base.BasePresenter
 import network.bisq.mobile.presentation.common.ui.navigation.NavRoute
 import network.bisq.mobile.presentation.main.MainPresenter
+import network.bisq.mobile.presentation.shutdown.ShutdownCoordinator
 
 abstract class MiscItemsPresenter(
     private val communityHubService: CommunityHubService,
     mainPresenter: MainPresenter,
+    private val shutdownCoordinator: ShutdownCoordinator,
+    private val appVariant: AppVariant,
 ) : BasePresenter(mainPresenter) {
     private val _uiState = MutableStateFlow(MiscItemsUiState())
     val uiState: StateFlow<MiscItemsUiState> = _uiState.asStateFlow()
@@ -113,6 +118,10 @@ abstract class MiscItemsPresenter(
                 route = NavRoute.NetworkOverview,
             ),
         )
+        // Only Android keeps the app running after it is closed, so only there does it need a way to stop.
+        if (!isIOS()) {
+            appMenuItems.add(shutdownItem())
+        }
         return listOf(
             MenuSection(title = UiString("mobile.more.section.identity"), items = identityItems),
             MenuSection(title = UiString("mobile.more.section.tradingSetup"), items = tradingSetupItems),
@@ -130,8 +139,16 @@ abstract class MiscItemsPresenter(
                 }
                 navigateTo(route)
             }
+            MiscItemsUiAction.OnShutdownClick -> shutdownCoordinator.requestShutdown()
         }
     }
+
+    private fun shutdownItem(): MenuItem =
+        MenuItem(
+            label = UiString(if (appVariant == AppVariant.NODE) "mobile.more.shutdown.node" else "mobile.more.shutdown.connect"),
+            icon = Res.drawable.nav_shutdown,
+            action = MiscItemsUiAction.OnShutdownClick,
+        )
 
     abstract fun addCustomSettings(appItems: MutableList<MenuItem>): List<MenuItem>
 }
