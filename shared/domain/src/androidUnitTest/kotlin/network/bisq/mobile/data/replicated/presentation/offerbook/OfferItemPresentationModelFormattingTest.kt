@@ -1,5 +1,6 @@
 package network.bisq.mobile.data.replicated.presentation.offerbook
 
+import network.bisq.mobile.data.model.market.MarketPriceItem
 import network.bisq.mobile.data.replicated.common.currency.MarketVO
 import network.bisq.mobile.data.replicated.common.monetary.PriceQuoteVOFactory
 import network.bisq.mobile.data.replicated.common.monetary.PriceQuoteVOFactory.fromPrice
@@ -17,6 +18,7 @@ import network.bisq.mobile.data.replicated.security.keys.PubKeyVO
 import network.bisq.mobile.data.replicated.security.keys.PublicKeyVO
 import network.bisq.mobile.data.replicated.user.profile.createMockUserProfile
 import network.bisq.mobile.data.replicated.user.reputation.ReputationScoreVO
+import network.bisq.mobile.data.service.offers.OfferFormattingUtil
 import java.util.Locale
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -74,6 +76,21 @@ class OfferItemPresentationModelFormattingTest {
         val model = OfferItemPresentationModel(dto(QuoteSideFixedAmountSpecVO(552_0000L), fixedPrice(0L)))
 
         assertEquals(NODE_BASE_AMOUNT, model.formattedBaseAmount.value)
+    }
+
+    @Test
+    fun `a fixed price follows a language applied after the offer arrived`() {
+        // Offers can arrive before the client applies the language setting it loads from the node
+        Locale.setDefault(Locale.US)
+        val model = OfferItemPresentationModel(dto(QuoteSideFixedAmountSpecVO(552_0000L), fixedPrice(4_155_687_7200L)))
+        Locale.setDefault(Locale.forLanguageTag("es-ES"))
+        val usdPrice = PriceQuoteVOFactory.fromPrice(95_000_0000L, MarketVO("BTC", "USD"))
+
+        // Any market price update, even another market's, reformats it from its own price
+        OfferFormattingUtil.updateOffersFormattedValues(listOf(model), MarketPriceItem(usdPrice.market, usdPrice, ""))
+
+        assertEquals("4.155.687,72 BTC/INR", model.formattedPrice.value)
+        assertEquals("0,00013283 BTC", model.formattedBaseAmount.value)
     }
 
     private fun fixedPrice(value: Long) = FixPriceSpecVO(PriceQuoteVOFactory.fromPrice(value, inr))

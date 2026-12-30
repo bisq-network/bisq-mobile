@@ -18,13 +18,12 @@ import network.bisq.mobile.domain.formatters.PriceQuoteFormatter
 
 /**
  * Offer display formatting, on the viewer's device. The model formats what does not depend on the
- * market price when it is built; the Node and Client facades update market-dependent prices and
- * base amounts when the market price ticks.
+ * market price when it is built; the Node and Client facades update prices and base amounts when
+ * the market price ticks.
  *
  * Behavior:
- * - Only offers whose price depends on market price (Market/Float) are updated
- * - Only offers in the market of the given market price are updated
- * - Fixed-price offers are left unchanged
+ * - Market and float prices are updated only from the market price of the offer's own market
+ * - Fixed prices are reformatted from their own quote, so they follow the current locale
  * - On any error, previous formatted values are retained (callers should log if needed)
  */
 object OfferFormattingUtil {
@@ -81,18 +80,18 @@ object OfferFormattingUtil {
             val offerVO = model.bisqEasyOffer
             val priceSpecVO = offerVO.priceSpec
 
-            // Fixed prices do not move with the market: the model formats them itself
-            if (priceSpecVO is FixPriceSpecVO) return@forEach
-            // Another market's price would show a wrong price, e.g. while the market selection changes
-            // Codes only: market names can differ between sources for the same market
-            if (offerVO.market.baseCurrencyCode != marketItem.market.baseCurrencyCode ||
-                offerVO.market.quoteCurrencyCode != marketItem.market.quoteCurrencyCode
-            ) {
-                return@forEach
-            }
+            // A fixed price is reformatted from its own quote, so it follows a language the client
+            // applies after the offer arrived. A market dependent price needs its own market's price:
+            // another market's would show a wrong price, e.g. while the market selection changes.
+            // Codes only: market names can differ between sources for the same market.
+            val isOtherMarket =
+                offerVO.market.baseCurrencyCode != marketItem.market.baseCurrencyCode ||
+                    offerVO.market.quoteCurrencyCode != marketItem.market.quoteCurrencyCode
+            if (priceSpecVO !is FixPriceSpecVO && isOtherMarket) return@forEach
 
             runCatching {
-                val priceQuoteVO = priceSpecVO.getPriceQuoteVO(marketItem)
+                val priceQuoteVO =
+                    if (priceSpecVO is FixPriceSpecVO) priceSpecVO.priceQuote else priceSpecVO.getPriceQuoteVO(marketItem)
                 model.updateFormattedPrice(formatPrice(priceQuoteVO))
                 formatBaseAmount(offerVO, priceQuoteVO)?.let(model::updateFormattedBaseAmount)
             }
