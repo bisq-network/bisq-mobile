@@ -44,7 +44,10 @@ import network.bisq.mobile.domain.analytics.AnalyticsEvent
 import network.bisq.mobile.domain.analytics.AnalyticsService
 import network.bisq.mobile.domain.coroutines.DispatcherProvider
 import network.bisq.mobile.test.coroutines.StandardTestDispatcherProvider
+import java.util.Locale
 import kotlin.concurrent.thread
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -70,6 +73,20 @@ class OffersBelowReputationServiceTest {
             coEvery { offersByAuthor(any()) } answers { snapshots[firstArg()] ?: AuthorOffersSnapshot(emptyList(), false) }
             coEvery { deleteOffer(any()) } returns Result.success(true)
         }
+
+    private lateinit var originalLocale: Locale
+
+    // The formatted amount follows the device locale
+    @BeforeTest
+    fun useUsDevice() {
+        originalLocale = Locale.getDefault()
+        Locale.setDefault(Locale.US)
+    }
+
+    @AfterTest
+    fun restoreLocale() {
+        Locale.setDefault(originalLocale)
+    }
 
     @Test
     fun `my offer the node marks insufficient is flagged on start`() =

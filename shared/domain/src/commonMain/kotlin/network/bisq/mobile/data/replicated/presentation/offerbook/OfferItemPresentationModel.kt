@@ -42,7 +42,10 @@ class OfferItemPresentationModel(
     val offerId = bisqEasyOffer.id
 
     // Display values are formatted on this device (its locale), not taken from the node's strings.
-    val formattedQuoteAmount: String get() = OfferFormattingUtil.formatQuoteAmount(bisqEasyOffer)
+    // A base-side amount needs the price to convert, so it keeps the node's converted value.
+    private val givenFormattedQuoteAmount = offerItemPresentationDto.formattedQuoteAmount
+    val formattedQuoteAmount: String
+        get() = OfferFormattingUtil.formatQuoteAmount(bisqEasyOffer) ?: givenFormattedQuoteAmount
     val formattedPriceSpec: String get() = PriceSpecFormatter.getFormattedPriceSpec(bisqEasyOffer.priceSpec)
 
     // A fixed price is known from the offer. A market or float price needs the market price, so it

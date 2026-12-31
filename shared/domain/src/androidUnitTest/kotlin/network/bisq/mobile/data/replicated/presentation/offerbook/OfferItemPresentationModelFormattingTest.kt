@@ -2,12 +2,18 @@ package network.bisq.mobile.data.replicated.presentation.offerbook
 
 import network.bisq.mobile.data.model.market.MarketPriceItem
 import network.bisq.mobile.data.replicated.common.currency.MarketVO
+import network.bisq.mobile.data.replicated.common.monetary.CoinVOFactory
+import network.bisq.mobile.data.replicated.common.monetary.CoinVOFactory.bitcoinFrom
+import network.bisq.mobile.data.replicated.common.monetary.FiatVOFactory
+import network.bisq.mobile.data.replicated.common.monetary.FiatVOFactory.from
 import network.bisq.mobile.data.replicated.common.monetary.PriceQuoteVOFactory
 import network.bisq.mobile.data.replicated.common.monetary.PriceQuoteVOFactory.fromPrice
 import network.bisq.mobile.data.replicated.common.network.AddressByTransportTypeMapVO
 import network.bisq.mobile.data.replicated.network.identity.NetworkIdVO
 import network.bisq.mobile.data.replicated.offer.DirectionEnum
 import network.bisq.mobile.data.replicated.offer.amount.spec.AmountSpecVO
+import network.bisq.mobile.data.replicated.offer.amount.spec.BaseSideFixedAmountSpecVO
+import network.bisq.mobile.data.replicated.offer.amount.spec.BaseSideRangeAmountSpecVO
 import network.bisq.mobile.data.replicated.offer.amount.spec.QuoteSideFixedAmountSpecVO
 import network.bisq.mobile.data.replicated.offer.amount.spec.QuoteSideRangeAmountSpecVO
 import network.bisq.mobile.data.replicated.offer.bisq_easy.BisqEasyOfferVO
@@ -61,6 +67,33 @@ class OfferItemPresentationModelFormattingTest {
 
         assertEquals("4.155.687,72 BTC/INR", model.formattedPrice.value)
         assertEquals("0,00013283 BTC", model.formattedBaseAmount.value)
+    }
+
+    @Test
+    fun `a fixed price quoted for less than one BTC shows the price per BTC`() {
+        // 0.01 BTC for 41,556.8772 INR, as an API client may send it
+        val quote =
+            PriceQuoteVOFactory.fromPrice(4_155_687_7200L, inr).copy(
+                baseSideMonetary = CoinVOFactory.bitcoinFrom(1_000_000L),
+                quoteSideMonetary = FiatVOFactory.from(415_568_772L, "INR"),
+            )
+        val model = OfferItemPresentationModel(dto(QuoteSideFixedAmountSpecVO(552_0000L), FixPriceSpecVO(quote)))
+
+        assertEquals("4.155.687,72 BTC/INR", model.formattedPrice.value)
+    }
+
+    @Test
+    fun `a base-side fixed amount keeps the given quote amount`() {
+        val model = OfferItemPresentationModel(dto(BaseSideFixedAmountSpecVO(1_000_000L), fixedPrice(4_155_687_7200L)))
+
+        assertEquals(NODE_QUOTE_AMOUNT, model.formattedQuoteAmount)
+    }
+
+    @Test
+    fun `a base-side range amount keeps the given quote amount`() {
+        val model = OfferItemPresentationModel(dto(BaseSideRangeAmountSpecVO(100_000L, 1_000_000L), fixedPrice(4_155_687_7200L)))
+
+        assertEquals(NODE_QUOTE_AMOUNT, model.formattedQuoteAmount)
     }
 
     @Test
@@ -125,7 +158,7 @@ class OfferItemPresentationModelFormattingTest {
             isMyOffer = false,
             userProfile = createMockUserProfile("Alice"),
             formattedDate = "Dec 17, 2026 at 6:43 AM",
-            formattedQuoteAmount = "552.00 INR",
+            formattedQuoteAmount = NODE_QUOTE_AMOUNT,
             formattedBaseAmount = NODE_BASE_AMOUNT,
             formattedPrice = NODE_PRICE,
             formattedPriceSpec = "Fixed price",
@@ -137,6 +170,7 @@ class OfferItemPresentationModelFormattingTest {
 
     private companion object {
         const val NODE_PRICE = "4155687.72 BTC/INR"
+        const val NODE_QUOTE_AMOUNT = "552.00 INR"
         const val NODE_BASE_AMOUNT = "0.00013283 BTC"
     }
 }
