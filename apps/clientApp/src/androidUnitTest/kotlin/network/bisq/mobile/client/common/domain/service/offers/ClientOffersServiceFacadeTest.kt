@@ -52,9 +52,11 @@ import network.bisq.mobile.data.replicated.user.reputation.ReputationScoreVO
 import network.bisq.mobile.data.service.market_price.MarketPriceServiceFacade
 import network.bisq.mobile.data.service.offers.OfferFormattingUtil
 import network.bisq.mobile.data.service.user_profile.UserProfileServiceFacade
+import network.bisq.mobile.i18n.I18nSupport
 import network.bisq.mobile.test.coroutines.StandardTestDispatcherProvider
 import network.bisq.mobile.test.coroutines.TrackingDefaultDispatcherProvider
 import org.junit.Test
+import java.util.Locale
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -818,6 +820,37 @@ class ClientOffersServiceFacadeTest : ClientKoinIntegrationTestBase() {
 
             val offer = facade.offerbookListItems.value.single()
             assertEquals(OfferFormattingUtil.formatPrice(marketPrice), offer.formattedPrice.value)
+        }
+
+    @Test
+    fun `a language change reformats fixed prices without a market price update`() =
+        runTest {
+            val originalLocale = Locale.getDefault()
+            val originalLanguage = I18nSupport.currentLanguage.value
+            try {
+                I18nSupport.setLanguage("en")
+                val marketPrice = PriceQuoteVOFactory.fromPrice(100_000_0000L, brlMarket)
+                marketPriceServiceFacade.setSelectedMarketPrice(MarketPriceItem(brlMarket, marketPrice, ""))
+                coEvery { apiGateway.subscribeNumOffers() } returns WebSocketEventObserver()
+                coEvery { apiGateway.subscribeOffers() } returns WebSocketEventObserver() // never delivers
+                val fixedPrice = PriceQuoteVOFactory.fromPrice(1_234_5678L, brlMarket)
+                coEvery { apiGateway.getOffers("BRL") } returns
+                    Result.success(listOf(buildOfferDto("fixed-offer", brlMarket, priceSpec = FixPriceSpecVO(fixedPrice))))
+                facade.activate()
+                runCurrent()
+                facade.selectOfferbookMarket(MarketListItem.from(brlMarket, numOffers = 1))
+                runCurrent()
+                val offer = facade.offerbookListItems.value.single()
+                assertEquals("1,234.57 BTC/BRL", offer.formattedPrice.value)
+
+                I18nSupport.setLanguage("es")
+                runCurrent()
+
+                assertEquals("1.234,57 BTC/BRL", offer.formattedPrice.value)
+            } finally {
+                I18nSupport.setLanguage(originalLanguage)
+                Locale.setDefault(originalLocale)
+            }
         }
 
     /**
