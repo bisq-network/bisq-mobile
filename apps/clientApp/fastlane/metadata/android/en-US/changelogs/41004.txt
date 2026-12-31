@@ -1,0 +1,10 @@
+Bisq Connect 1.0.1, a polish release:
+• Works with your 2.1.16 trusted node, no node update needed
+• Trade times and amounts in your own time zone and format
+• No false "not enough reputation" warning when creating an offer
+• Fixed prices off by a factor of 10 are caught
+• Price entry fixed on iOS in comma-decimal languages
+• Trade actions and chat stay on the trade you opened
+• Trade log labels shown in your language
+• Remove deleted profiles from your contacts
+• Refreshed translations
