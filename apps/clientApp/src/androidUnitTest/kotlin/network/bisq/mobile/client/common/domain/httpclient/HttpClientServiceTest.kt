@@ -5,10 +5,12 @@ import io.mockk.mockk
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import network.bisq.mobile.client.common.domain.sensitive_settings.SensitiveSettings
 import network.bisq.mobile.client.common.domain.sensitive_settings.SensitiveSettingsRepository
@@ -16,7 +18,10 @@ import network.bisq.mobile.client.common.test_utils.ClientKoinIntegrationTestBas
 import network.bisq.mobile.data.service.network.KmpTorService
 import network.bisq.mobile.domain.utils.OperationCancelledException
 import network.bisq.mobile.domain.utils.VersionProvider
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotSame
@@ -49,23 +54,43 @@ class HttpClientServiceTest : ClientKoinIntegrationTestBase() {
             }
     }
 
-    private fun createService(): HttpClientService =
+    // Read while a client is built, so holding it here keeps the collector inside clientMutex
+    private class GatedVersionProvider : VersionProvider {
+        @Volatile
+        private var gate: CountDownLatch? = null
+        val entered = CountDownLatch(1)
+
+        fun hold() {
+            gate = CountDownLatch(1)
+        }
+
+        fun release() {
+            gate?.countDown()
+        }
+
+        override fun getVersionInfo(
+            isDemo: Boolean,
+            isIOS: Boolean,
+        ) = "test/1.0"
+
+        override fun getAppNameAndVersion(
+            isDemo: Boolean,
+            isIOS: Boolean,
+        ): String {
+            gate?.let {
+                entered.countDown()
+                it.await(5, TimeUnit.SECONDS)
+            }
+            return "test/1.0"
+        }
+    }
+
+    private fun createService(versionProvider: VersionProvider = GatedVersionProvider()): HttpClientService =
         HttpClientService(
             kmpTorService = kmpTorService,
             sensitiveSettingsRepository = settingsRepository,
             json = Json { ignoreUnknownKeys = true },
-            versionProvider =
-                object : VersionProvider {
-                    override fun getVersionInfo(
-                        isDemo: Boolean,
-                        isIOS: Boolean,
-                    ) = "test/1.0"
-
-                    override fun getAppNameAndVersion(
-                        isDemo: Boolean,
-                        isIOS: Boolean,
-                    ) = "test/1.0"
-                },
+            versionProvider = versionProvider,
             defaultHost = "127.0.0.1",
             defaultPort = 8090,
         )
@@ -149,6 +174,45 @@ class HttpClientServiceTest : ClientKoinIntegrationTestBase() {
             service.deactivate()
 
             assertTrue(service.httpClientChangedFlow.replayCache.isEmpty())
+        }
+
+    @Test
+    fun `deactivate waits for an in-flight client rebuild and leaves no settings behind`() =
+        runBlocking {
+            val versionProvider = GatedVersionProvider()
+            val service = createService(versionProvider)
+            service.activateWithSession("session-1")
+
+            versionProvider.hold()
+            settingsRepository.update { it.copy(bisqApiUrl = "http://127.0.0.1:9090") }
+            assertTrue(versionProvider.entered.await(5, TimeUnit.SECONDS), "collector never started the rebuild")
+
+            val deactivation = async(Dispatchers.Default) { service.deactivate() }
+            delay(200)
+            assertFalse(deactivation.isCompleted, "deactivate returned while the collector was still rebuilding")
+
+            versionProvider.release()
+            withTimeout(5_000) { deactivation.await() }
+
+            assertTrue(service.httpClientChangedFlow.replayCache.isEmpty())
+            assertNull(withTimeoutOrNull(300) { service.httpClientChangedFlow.first() })
+            assertNull(withTimeoutOrNull(300) { service.getClient() })
+        }
+
+    @Test
+    fun `reactivation emits the current settings and not the previous activation's`() =
+        runBlocking {
+            val service = createService()
+            service.activateWithSession("session-1")
+            service.deactivate()
+
+            settingsRepository.update { it.copy(bisqApiUrl = "http://127.0.0.1:9090", sessionId = "session-2") }
+            service.activate()
+
+            val first = withTimeout(5_000) { service.httpClientChangedFlow.first() }
+            assertEquals("http://127.0.0.1:9090", first.bisqApiUrl)
+            assertEquals("session-2", first.sessionId)
+            service.deactivate()
         }
 
     @Test
