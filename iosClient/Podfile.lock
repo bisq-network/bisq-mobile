@@ -1,5 +1,5 @@
 PODS:
-  - clientApp (1.0.1):
+  - clientApp (1.0.2):
     - Sentry (= 8.58.2)
   - Sentry (8.58.2):
     - Sentry/Core (= 8.58.2)
@@ -17,7 +17,7 @@ EXTERNAL SOURCES:
     :path: "../apps/clientApp"
 
 SPEC CHECKSUMS:
-  clientApp: f76728f9ef266658c4c765c740cd6d31a93cf7c7
+  clientApp: fe4944a95afdefd065f7ef6cf9702b37fe9a1b5b
   Sentry: de29b881e83bd91cf99a927f82f1fd86bfb39db2
 
 PODFILE CHECKSUM: 8d93920cde8ce2552d1843a5bf3d9bc57f80d1b2
