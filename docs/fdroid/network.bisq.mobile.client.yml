@@ -25,7 +25,7 @@ AllowedAPKSigningKeys: 88be0ec21c7b1627afd92dcebcd281b39900ba87695cd88870e8b3fd9
 Builds:
   - versionName: 1.0.1
     versionCode: 41001
-    commit: connect_1.0.1
+    commit: 53c41a8e4127dc52855cc6fba01c6296a43ab794
     subdir: apps/clientApp
     sudo:
       - apt-get update
@@ -41,7 +41,7 @@ Builds:
 
   - versionName: 1.0.1
     versionCode: 41002
-    commit: connect_1.0.1
+    commit: 53c41a8e4127dc52855cc6fba01c6296a43ab794
     subdir: apps/clientApp
     sudo:
       - apt-get update
@@ -57,7 +57,7 @@ Builds:
 
   - versionName: 1.0.1
     versionCode: 41003
-    commit: connect_1.0.1
+    commit: 53c41a8e4127dc52855cc6fba01c6296a43ab794
     subdir: apps/clientApp
     sudo:
       - apt-get update
@@ -73,7 +73,7 @@ Builds:
 
   - versionName: 1.0.1
     versionCode: 41004
-    commit: connect_1.0.1
+    commit: 53c41a8e4127dc52855cc6fba01c6296a43ab794
     subdir: apps/clientApp
     sudo:
       - apt-get update
