@@ -18,19 +18,15 @@ package network.bisq.mobile.node.common.domain.mapping
 
 import bisq.bonded_roles.market_price.MarketPriceService
 import bisq.chat.bisq_easy.offerbook.BisqEasyOfferbookMessage
-import bisq.i18n.Res
 import bisq.offer.amount.OfferAmountFormatter
 import bisq.offer.amount.spec.RangeAmountSpec
 import bisq.offer.price.PriceUtil
 import bisq.offer.price.spec.PriceSpecFormatter
-import bisq.presentation.formatters.DateFormatter
 import bisq.presentation.formatters.PriceFormatter
 import bisq.user.identity.UserIdentityService
 import bisq.user.profile.UserProfileService
 import bisq.user.reputation.ReputationService
 import network.bisq.mobile.data.replicated.presentation.offerbook.OfferItemPresentationDto
-import java.text.DateFormat
-import java.util.Date
 
 object OfferItemPresentationVOFactory {
     fun create(
@@ -54,17 +50,8 @@ object OfferItemPresentationVOFactory {
         val userProfile = optionalAuthorUserProfile.get()
         val authorUserProfile = Mappings.UserProfileMapping.fromBisq2Model(userProfile)
 
-        // For now, we get also the formatted values as we have not the complex formatters in mobile impl. yet.
-        // We might need to replicate the formatters anyway later and then those fields could be removed
-        val date = bisqEasyOfferbookMessage.date
-        val formattedDate =
-            DateFormatter.formatDateTime(
-                Date(date),
-                DateFormat.MEDIUM,
-                DateFormat.SHORT,
-                true,
-                " " + Res.get("temporal.at") + " ",
-            )
+        // Initial values: the model formats what it can itself and falls back to these only for a
+        // market dependent price until the market price is known.
         val amountSpec = bisqEasyOffer.amountSpec
         val priceSpec = bisqEasyOffer.priceSpec
         val hasAmountRange = amountSpec is RangeAmountSpec
@@ -105,18 +92,17 @@ object OfferItemPresentationVOFactory {
         val reputationScoreVO = Mappings.ReputationScoreMapping.fromBisq2Model(reputationScore)
 
         return OfferItemPresentationDto(
-            bisqEasyOfferVO,
-            isMyOffer,
-            authorUserProfile,
-            formattedDate,
-            formattedQuoteAmount,
-            formattedBaseAmount,
-            formattedPrice,
-            formattedPriceSpec,
-            quoteSidePaymentMethods,
-            baseSidePaymentMethods,
-            reputationScoreVO,
-            hasSellerSufficientReputation,
+            bisqEasyOffer = bisqEasyOfferVO,
+            isMyOffer = isMyOffer,
+            userProfile = authorUserProfile,
+            formattedQuoteAmount = formattedQuoteAmount,
+            formattedBaseAmount = formattedBaseAmount,
+            formattedPrice = formattedPrice,
+            formattedPriceSpec = formattedPriceSpec,
+            quoteSidePaymentMethods = quoteSidePaymentMethods,
+            baseSidePaymentMethods = baseSidePaymentMethods,
+            reputationScore = reputationScoreVO,
+            hasSellerSufficientReputation = hasSellerSufficientReputation,
         )
     }
 }

@@ -42,7 +42,7 @@ class PeerOffersScreenUiTest : BisqComposeUiTestBase() {
     private fun offer(
         id: String,
         date: Long,
-        amount: String,
+        quoteAmount: Long,
     ): OfferItemPresentationModel {
         val makerNetworkId =
             NetworkIdVO(
@@ -56,8 +56,8 @@ class PeerOffersScreenUiTest : BisqComposeUiTestBase() {
                 makerNetworkId = makerNetworkId,
                 direction = DirectionEnum.SELL,
                 market = eurMarket,
-                amountSpec = QuoteSideFixedAmountSpecVO(500_000L),
-                priceSpec = FixPriceSpecVO(with(PriceQuoteVOFactory) { fromPrice(100_000_00L, eurMarket) }),
+                amountSpec = QuoteSideFixedAmountSpecVO(quoteAmount),
+                priceSpec = FixPriceSpecVO(with(PriceQuoteVOFactory) { fromPrice(50_000_0000L, eurMarket) }),
                 protocolTypes = emptyList(),
                 baseSidePaymentMethodSpecs = emptyList(),
                 quoteSidePaymentMethodSpecs = emptyList(),
@@ -70,9 +70,9 @@ class PeerOffersScreenUiTest : BisqComposeUiTestBase() {
                 isMyOffer = false,
                 userProfile = createMockUserProfile("Alice"),
                 formattedDate = "",
-                formattedQuoteAmount = amount,
+                formattedQuoteAmount = "",
                 formattedBaseAmount = "",
-                formattedPrice = "50,000 EUR",
+                formattedPrice = "",
                 formattedPriceSpec = "",
                 quoteSidePaymentMethods = listOf("SEPA"),
                 baseSidePaymentMethods = listOf("MAIN_CHAIN"),
@@ -104,10 +104,10 @@ class PeerOffersScreenUiTest : BisqComposeUiTestBase() {
         render(
             state(
                 listOf(
-                    offer("o1", date = 4_000L, amount = "100.00 EUR"),
-                    offer("o2", date = 3_000L, amount = "200.00 EUR"),
-                    offer("o3", date = 2_000L, amount = "300.00 EUR"),
-                    offer("o4", date = 1_000L, amount = "400.00 EUR"),
+                    offer("o1", date = 4_000L, quoteAmount = 100_0000L),
+                    offer("o2", date = 3_000L, quoteAmount = 200_0000L),
+                    offer("o3", date = 2_000L, quoteAmount = 300_0000L),
+                    offer("o4", date = 1_000L, quoteAmount = 400_0000L),
                 ),
             ),
         )
@@ -119,7 +119,7 @@ class PeerOffersScreenUiTest : BisqComposeUiTestBase() {
 
     @Test
     fun `tapping a row dispatches the same offer click action as the profile section`() {
-        render(state(listOf(offer("o1", date = 1_000L, amount = "100.00 EUR"))))
+        render(state(listOf(offer("o1", date = 1_000L, quoteAmount = 100_0000L))))
 
         composeTestRule.onNodeWithText("100.00 EUR").performClick()
 

@@ -17,10 +17,9 @@
 package network.bisq.mobile.data.replicated.common.monetary
 
 import com.ionspin.kotlin.bignum.decimal.BigDecimal
-import com.ionspin.kotlin.bignum.decimal.DecimalMode
-import com.ionspin.kotlin.bignum.decimal.RoundingMode
 import network.bisq.mobile.data.replicated.common.monetary.CoinVOFactory.from
 import network.bisq.mobile.data.replicated.common.monetary.FiatVOFactory.from
+import network.bisq.mobile.data.replicated.common.monetary.MonetaryVOExtensions.WHOLE_UNITS_HALF_UP
 
 object PriceQuoteVOExtensions {
     // val PriceQuoteVO.baseSideMonetary: MonetaryVO get() = CoinVOFactory.fromFaceValue(1.0, market.baseCurrencyCode)
@@ -84,6 +83,4 @@ object PriceQuoteVOExtensions {
             CoinVOFactory.from(value, quoteSideMonetary.code, quoteSideMonetary.precision)
         }
     }
-
-    private val WHOLE_UNITS_HALF_UP = DecimalMode(decimalPrecision = 40, roundingMode = RoundingMode.ROUND_HALF_AWAY_FROM_ZERO, scale = 0)
 }

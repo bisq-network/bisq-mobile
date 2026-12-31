@@ -87,8 +87,7 @@ internal fun createTradeDetailsHeaderTestHarness(isSeller: Boolean): TradeDetail
     every { model.peersUserProfile } returns peersUserProfile
     every { model.peersReputationScore } returns peersReputationScore
     every { model.formattedPrice } returns "99 USD"
-    every { model.formattedDate } returns "d"
-    every { model.formattedTime } returns "t"
+    every { model.formattedDateTime } returns "dt"
     every { model.fiatPaymentMethodDisplayString } returns "fiat"
     every { model.bitcoinSettlementMethodDisplayString } returns "btc-settle"
     every { model.shortTradeId } returns "short"

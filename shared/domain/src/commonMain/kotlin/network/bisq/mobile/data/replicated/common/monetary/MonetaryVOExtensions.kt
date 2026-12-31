@@ -30,5 +30,10 @@ object MonetaryVOExtensions {
 
     fun MonetaryVO.asDouble(): Double = toDouble(value)
 
-    val MonetaryVO.decimalMode: DecimalMode get() = DecimalMode(precision.toLong(), RoundingMode.ROUND_HALF_AWAY_FROM_ZERO)
+    /**
+     * Divides to whole minor units, rounding half up, as bisq2's `BigDecimal.divide(divisor, HALF_UP)`.
+     * A [DecimalMode] built from a monetary precision would cap significant digits instead and
+     * silently round large prices and amounts.
+     */
+    val WHOLE_UNITS_HALF_UP = DecimalMode(decimalPrecision = 40, roundingMode = RoundingMode.ROUND_HALF_AWAY_FROM_ZERO, scale = 0)
 }

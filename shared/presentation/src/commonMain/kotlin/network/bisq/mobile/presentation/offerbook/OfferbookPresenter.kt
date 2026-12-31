@@ -27,12 +27,8 @@ import kotlinx.coroutines.sync.withLock
 import network.bisq.mobile.data.model.offerbook.OfferbookFilterConfig
 import network.bisq.mobile.data.model.offerbook.OfferbookMarket
 import network.bisq.mobile.data.replicated.common.currency.MarketVOExtensions.marketCodes
-import network.bisq.mobile.data.replicated.common.monetary.FiatVOFactory
-import network.bisq.mobile.data.replicated.common.monetary.FiatVOFactory.from
 import network.bisq.mobile.data.replicated.offer.DirectionEnum
 import network.bisq.mobile.data.replicated.offer.DirectionEnumExtensions.mirror
-import network.bisq.mobile.data.replicated.offer.amount.spec.FixedAmountSpecVO
-import network.bisq.mobile.data.replicated.offer.amount.spec.RangeAmountSpecVO
 import network.bisq.mobile.data.replicated.presentation.offerbook.OfferItemPresentationModel
 import network.bisq.mobile.data.replicated.user.profile.UserProfileVO
 import network.bisq.mobile.data.replicated.user.profile.UserProfileVOExtension.id
@@ -47,8 +43,6 @@ import network.bisq.mobile.data.service.user_profile.UserProfileServiceFacade
 import network.bisq.mobile.data.utils.AppUpdateLinker
 import network.bisq.mobile.data.utils.PlatformImage
 import network.bisq.mobile.domain.analytics.AnalyticsEvent
-import network.bisq.mobile.domain.formatters.AmountFormatter
-import network.bisq.mobile.domain.formatters.PriceSpecFormatter
 import network.bisq.mobile.domain.repository.OfferbookFilterConfigRepository
 import network.bisq.mobile.domain.service.community.CommunityHubService
 import network.bisq.mobile.domain.service.community.CommunitySegment
@@ -641,31 +635,6 @@ open class OfferbookPresenter(
     ): OfferItemPresentationModel {
         val offer = item.bisqEasyOffer
 
-        // todo: Reformatting should ideally only happen with language change
-        val formattedQuoteAmount =
-            when (val amountSpec = offer.amountSpec) {
-                is FixedAmountSpecVO -> {
-                    val fiatVO = FiatVOFactory.from(amountSpec.amount, offer.market.quoteCurrencyCode)
-                    AmountFormatter.formatAmount(fiatVO, true, true)
-                }
-
-                is RangeAmountSpecVO -> {
-                    val minFiatVO =
-                        FiatVOFactory.from(
-                            amountSpec.minAmount,
-                            offer.market.quoteCurrencyCode,
-                        )
-                    val maxFiatVO =
-                        FiatVOFactory.from(
-                            amountSpec.maxAmount,
-                            offer.market.quoteCurrencyCode,
-                        )
-                    AmountFormatter.formatRangeAmount(minFiatVO, maxFiatVO, true, true)
-                }
-            }
-
-        val formattedPrice = PriceSpecFormatter.getFormattedPriceSpec(offer.priceSpec)
-
         val isInvalid =
             if (offer.direction == DirectionEnum.BUY) {
                 BisqEasyTradeAmountLimits.isBuyOfferInvalid(
@@ -678,11 +647,9 @@ open class OfferbookPresenter(
                 false
             }
 
-        // Not doing copyWith of item to assign these properties.
+        // Not doing copyWith of item to assign this property.
         // Because `OfferItemPresentationModel` class has StateFlow props
         // and so creating a new object of it, breaks the flow listeners
-        item.formattedQuoteAmount = formattedQuoteAmount
-        item.formattedPriceSpec = formattedPrice
         item.isInvalidDueToReputation = isInvalid
 
         return item

@@ -99,7 +99,7 @@ fun OpenTradeListItem(
                         onIconClick = onPeerProfileClick,
                     )
                 }
-                BisqText.SmallLightGrey("${item.formattedDate} ${item.formattedTime}")
+                BisqText.SmallLightGrey(item.formattedDateTime)
                 BisqText.SmallLightGrey("mobile.bisqEasy.openTrades.title".i18n(item.shortTradeId))
                 if (isOutOfSync) {
                     Row(
@@ -165,8 +165,11 @@ internal fun createMockTradeItem(
     tradeRole: TradeRoleEnum = TradeRoleEnum.BUYER_AS_TAKER,
     peerName: String = "Satoshi",
     quoteCurrencyCode: String = "EUR",
-    formattedPrice: String = "50,000",
-    formattedQuoteAmount: String = "500",
+    // 500.00 for 0.01 BTC: the model derives and formats the price and amounts on this device
+    baseSideAmount: Long = 1_000_000L,
+    quoteSideAmount: Long = 500_0000L,
+    // 2024-01-15T14:32:00Z
+    takeOfferDate: Long = 1_705_329_120_000L,
     reputationScore: Long = 1000L,
 ): TradeItemPresentationModel {
     val peerProfile = createMockUserProfile(peerName)
@@ -187,7 +190,7 @@ internal fun createMockTradeItem(
             // The maker takes the side opposite to mine whenever I am the taker.
             direction = if (tradeRole.isBuyer == tradeRole.isTaker) DirectionEnum.SELL else DirectionEnum.BUY,
             market = market,
-            amountSpec = QuoteSideFixedAmountSpecVO(500_00),
+            amountSpec = QuoteSideFixedAmountSpecVO(quoteSideAmount),
             priceSpec = priceSpec,
             protocolTypes = emptyList(),
             baseSidePaymentMethodSpecs = listOf(bitcoinPaymentMethod),
@@ -200,12 +203,12 @@ internal fun createMockTradeItem(
         BisqEasyTradeDto(
             contract =
                 BisqEasyContractVO(
-                    takeOfferDate = 0L,
+                    takeOfferDate = takeOfferDate,
                     offer = offer,
                     maker = PartyVO(RoleEnum.MAKER, makerProfile.networkId),
                     taker = PartyVO(RoleEnum.TAKER, takerProfile.networkId),
-                    baseSideAmount = 1_000_000L,
-                    quoteSideAmount = 500_00L,
+                    baseSideAmount = baseSideAmount,
+                    quoteSideAmount = quoteSideAmount,
                     baseSidePaymentMethodSpec = bitcoinPaymentMethod,
                     quoteSidePaymentMethodSpec = fiatPaymentMethod,
                     mediator = null,
@@ -234,15 +237,7 @@ internal fun createMockTradeItem(
         bisqEasyTradeModel = BisqEasyTradeModel(trade),
         makerUserProfile = makerProfile,
         takerUserProfile = takerProfile,
-        formattedDate = "15 Jan 2024",
-        formattedTime = "14:32",
         market = "BTC/$quoteCurrencyCode",
-        price = 50_000L,
-        formattedPrice = formattedPrice,
-        baseAmount = 1_000_000L,
-        formattedBaseAmount = "0.01000000",
-        quoteAmount = 500_00L,
-        formattedQuoteAmount = formattedQuoteAmount,
         bitcoinSettlementMethod = "MAIN_CHAIN",
         bitcoinSettlementMethodDisplayString = "Bitcoin",
         fiatPaymentMethod = "SEPA",
@@ -321,8 +316,8 @@ private fun OpenTradeListItem_LongPricePreview() {
             item =
                 createMockTradeItem(
                     quoteCurrencyCode = "COP",
-                    formattedPrice = "1,234,567,890.00 COP",
-                    formattedQuoteAmount = "12,345,678",
+                    // 12,345,678.00 COP for 0.01 BTC = 1,234,567,800.00 BTC/COP
+                    quoteSideAmount = 12_345_678_0000L,
                 ),
             userProfileIconProvider = previewUserProfileIconProvider,
             unreadCount = 0,

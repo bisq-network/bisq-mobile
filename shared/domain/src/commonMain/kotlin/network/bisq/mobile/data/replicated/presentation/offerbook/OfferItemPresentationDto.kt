@@ -24,13 +24,17 @@ import network.bisq.mobile.data.replicated.user.reputation.ReputationScoreVO
 /**
  * This value object is provided by the backend and is filled with presentation relevant data which are not trivial to provide by
  * the client code. It contains initial values for some mutual fields
+ *
+ * The amounts, price and price spec are formatted by the node in its own locale. The model formats them on the device and
+ * only falls back to these strings for a market dependent price until the market price is known.
  */
 @Serializable
 data class OfferItemPresentationDto(
     val bisqEasyOffer: BisqEasyOfferVO,
     val isMyOffer: Boolean,
     val userProfile: UserProfileVO, // The userName inside userProfile can change when multiple nicknames are in the network
-    val formattedDate: String,
+    // Not read: offers show no date. Defaults so a node that stops sending it still parses.
+    val formattedDate: String = "",
     val formattedQuoteAmount: String,
     val formattedBaseAmount: String, // Can change by market price changes if float or market price is used
     val formattedPrice: String, // Can change by market price changes if float or market price is used

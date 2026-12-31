@@ -113,8 +113,8 @@ class OfferbookContentUiTest : PresentationKoinComposeTestBase() {
                 makerNetworkId = makerNetworkId,
                 direction = DirectionEnum.SELL,
                 market = market,
-                amountSpec = QuoteSideFixedAmountSpecVO(500_00),
-                priceSpec = FixPriceSpecVO(PriceQuoteVOFactory.fromPrice(50_000L, market)),
+                amountSpec = QuoteSideFixedAmountSpecVO(500_0000L),
+                priceSpec = FixPriceSpecVO(PriceQuoteVOFactory.fromPrice(50_000_0000L, market)),
                 protocolTypes = emptyList(),
                 baseSidePaymentMethodSpecs = emptyList(),
                 quoteSidePaymentMethodSpecs = emptyList(),
@@ -425,7 +425,7 @@ class OfferbookContentUiTest : PresentationKoinComposeTestBase() {
         }
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithText("500 EUR").performClick()
+        composeTestRule.onNodeWithText("500.00 EUR").performClick()
         composeTestRule.waitForIdle()
 
         assertEquals(offer.offerId, selected?.offerId)

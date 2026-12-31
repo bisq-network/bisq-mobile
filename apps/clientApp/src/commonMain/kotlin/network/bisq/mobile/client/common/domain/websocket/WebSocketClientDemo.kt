@@ -263,22 +263,24 @@ object FakeSubscriptionData {
             CommonPublicChatChannelDto("support.support", ChatChannelDomainEnum.SUPPORT, "", "", unreadCount = 0),
         )
 
-    // Plausible BTC prices per quote currency. Values are minor-unit-scaled (×100 for
-    // 2-decimal currencies). These don't have to be perfectly accurate — they're
-    // displayed via the formatting code at runtime, but they should "look right" for
-    // App Store screenshots.
+    // Plausible BTC prices per quote currency, at the wire scale a node sends: 4 decimals, so
+    // 95_000_0000 = 95,000.00. These don't have to be perfectly accurate — they're displayed via
+    // the formatting code at runtime, but they should "look right" for App Store screenshots.
     private val pricePerQuoteCurrency: Map<String, Long> =
         mapOf(
-            "USD" to 9_500_000L, // ≈ 95,000 USD/BTC
-            "EUR" to 8_800_000L, // ≈ 88,000 EUR/BTC
-            "ARS" to 9_800_000_000_000L, // high-inflation currency
-            "PYG" to 7_200_000_000_000L,
-            "LBP" to 850_000_000_000_000L,
-            "CZK" to 220_000_000L, // ≈ 2,200,000 CZK/BTC
-            "AUD" to 14_500_000L, // ≈ 145,000 AUD/BTC
-            "CAD" to 13_000_000L, // ≈ 130,000 CAD/BTC
-            "IDR" to 150_000_000_000L,
+            "USD" to 95_000_0000L, // ≈ 95,000 USD/BTC
+            "EUR" to 88_000_0000L, // ≈ 88,000 EUR/BTC
+            "ARS" to 110_000_000_0000L, // ≈ 110,000,000 ARS/BTC
+            "PYG" to 700_000_000_0000L, // ≈ 700,000,000 PYG/BTC
+            "LBP" to 8_500_000_000_0000L, // ≈ 8,500,000,000 LBP/BTC
+            "CZK" to 2_200_000_0000L, // ≈ 2,200,000 CZK/BTC
+            "AUD" to 145_000_0000L, // ≈ 145,000 AUD/BTC
+            "CAD" to 130_000_0000L, // ≈ 130,000 CAD/BTC
+            "IDR" to 1_500_000_000_0000L, // ≈ 1,500,000,000 IDR/BTC
         )
+
+    // Fiat wire amounts have 4 decimals
+    private const val FIAT_MINOR_UNITS_PER_UNIT = 10_000L
 
     val marketPrice: Map<String, PriceQuoteVO> =
         pricePerQuoteCurrency.mapValues { (quoteCode, value) ->
@@ -295,7 +297,7 @@ object FakeSubscriptionData {
     private data class OfferSpec(
         val quote: String,
         val direction: DirectionEnum,
-        val fiatAmount: Long,
+        val fiatUnits: Long, // whole currency units, so 100 = 100.00
         val makerKey: String,
         val makerNickName: String,
         val makerUserName: String,
@@ -395,7 +397,7 @@ object FakeSubscriptionData {
                     makerNetworkId = makerNetworkId,
                     direction = spec.direction,
                     market = market,
-                    amountSpec = QuoteSideFixedAmountSpecVO(amount = spec.fiatAmount),
+                    amountSpec = QuoteSideFixedAmountSpecVO(amount = spec.fiatUnits * FIAT_MINOR_UNITS_PER_UNIT),
                     priceSpec = FixPriceSpecVO(priceQuote = priceQuote),
                     protocolTypes = listOf(),
                     baseSidePaymentMethodSpecs =
@@ -476,7 +478,7 @@ object FakeSubscriptionData {
         val makerNickName: String,
         val makerUserName: String,
         val quote: String,
-        val fiatAmount: Long, // minor units (e.g. cents)
+        val fiatAmount: Long, // wire scale: 4 decimals, so 100_0000 = 100.00
         val baseSideSats: Long, // BTC amount in sats
         val fiatPaymentMethod: String,
         val bitcoinPaymentMethod: String = "MAIN_CHAIN",
@@ -531,7 +533,7 @@ object FakeSubscriptionData {
                 makerNickName = "Alice",
                 makerUserName = "alice_btc",
                 quote = "USD",
-                fiatAmount = 10_000L, // $100.00 — minor units (×100)
+                fiatAmount = 100_0000L, // $100.00
                 baseSideSats = 105_000L, // ~0.00105 BTC at ≈$95k
                 fiatPaymentMethod = "ZELLE",
                 makerReputationTotalScore = 91_000,
@@ -552,7 +554,7 @@ object FakeSubscriptionData {
                 makerNickName = "Bob",
                 makerUserName = "bobsly",
                 quote = "EUR",
-                fiatAmount = 25_000L, // €250.00
+                fiatAmount = 250_0000L, // €250.00
                 baseSideSats = 285_000L,
                 fiatPaymentMethod = "REVOLUT",
                 makerReputationTotalScore = 56_000,
@@ -570,7 +572,7 @@ object FakeSubscriptionData {
                 makerNickName = "Elena",
                 makerUserName = "elena_eu",
                 quote = "EUR",
-                fiatAmount = 20_000L,
+                fiatAmount = 200_0000L, // €200.00
                 baseSideSats = 227_000L,
                 fiatPaymentMethod = "SEPA",
                 makerReputationTotalScore = 78_000,
@@ -759,12 +761,6 @@ object FakeSubscriptionData {
             )
 
         val directionLabel = if (spec.tradeRole.isBuyer) "Buy" else "Sell"
-        val baseFormatted = "${spec.baseSideSats / 100_000_000.0} BTC"
-        val quoteFormatted = "${spec.fiatAmount / 100.0} ${spec.quote}"
-        // priceValue is stored in 2-decimal minor units (consistent with `fiatAmount` in
-        // TradeSpec): 9_500_000 = 95,000.00 — match that scale here so the formatted
-        // string matches the comments on `pricePerQuoteCurrency` ("≈ 95,000 USD/BTC").
-        val priceFormatted = "${priceValue / 100} ${spec.quote}"
 
         return TradeItemPresentationDto(
             channel = channel,
@@ -773,15 +769,7 @@ object FakeSubscriptionData {
             takerUserProfile = takerUserProfile,
             mediatorUserProfile = null,
             directionalTitle = "$directionLabel Bitcoin",
-            formattedDate = "${spec.daysAgo}d ago",
-            formattedTime = "",
             market = "BTC/${spec.quote}",
-            price = priceValue,
-            formattedPrice = priceFormatted,
-            baseAmount = spec.baseSideSats,
-            formattedBaseAmount = baseFormatted,
-            quoteAmount = spec.fiatAmount,
-            formattedQuoteAmount = quoteFormatted,
             bitcoinSettlementMethod = spec.bitcoinPaymentMethod,
             bitcoinSettlementMethodDisplayString = spec.bitcoinPaymentMethod,
             fiatPaymentMethod = spec.fiatPaymentMethod,

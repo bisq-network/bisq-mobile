@@ -12,6 +12,7 @@ import network.bisq.mobile.client.common.domain.websocket.subscription.Topic
 import network.bisq.mobile.client.common.domain.websocket.subscription.WebSocketEventObserver
 import network.bisq.mobile.data.replicated.chat.ChatChannelDomainEnum
 import network.bisq.mobile.data.replicated.common.currency.marketListDemoObj
+import network.bisq.mobile.data.replicated.offer.amount.spec.QuoteSideFixedAmountSpecVO
 import network.bisq.mobile.data.replicated.offer.price.spec.FixPriceSpecVO
 import network.bisq.mobile.data.replicated.presentation.offerbook.OfferItemPresentationDto
 import network.bisq.mobile.data.replicated.settings.apiVersionSettingsVO
@@ -68,6 +69,25 @@ class WebSocketClientDemoTest {
                 )
             }
         }
+    }
+
+    @Test
+    fun `FakeSubscriptionData market prices are at the four decimal wire scale`() {
+        // 95,000 USD per BTC, as a real node sends it
+        assertEquals(95_000_0000L, FakeSubscriptionData.marketPrice.getValue("USD").value)
+        FakeSubscriptionData.marketPrice.values.forEach { quote ->
+            assertEquals(quote.value, quote.quoteSideMonetary.value)
+            assertEquals(4, quote.precision)
+        }
+    }
+
+    @Test
+    fun `FakeSubscriptionData offers carry amounts and prices at the four decimal wire scale`() {
+        val usdSell = FakeSubscriptionData.offers.first { it.bisqEasyOffer.id == "demo-offer-0" }.bisqEasyOffer
+
+        // 100.00 USD at 95,000 USD per BTC
+        assertEquals(100_0000L, (usdSell.amountSpec as QuoteSideFixedAmountSpecVO).amount)
+        assertEquals(95_000_0000L, (usdSell.priceSpec as FixPriceSpecVO).priceQuote.value)
     }
 
     @Test

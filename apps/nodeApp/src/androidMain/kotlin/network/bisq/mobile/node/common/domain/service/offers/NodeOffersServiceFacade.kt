@@ -48,6 +48,7 @@ import network.bisq.mobile.data.service.offers.OffersServiceFacade
 import network.bisq.mobile.domain.repository.SettingsRepository
 import network.bisq.mobile.domain.utils.redactedSummary
 import network.bisq.mobile.domain.utils.resultCatching
+import network.bisq.mobile.i18n.I18nSupport
 import network.bisq.mobile.node.common.domain.mapping.Mappings
 import network.bisq.mobile.node.common.domain.mapping.OfferItemPresentationVOFactory
 import network.bisq.mobile.node.common.domain.service.AndroidApplicationService
@@ -106,6 +107,7 @@ class NodeOffersServiceFacade(
 
         observeSelectedChannel()
         observeMarketPrice()
+        observeLanguage()
         observeMarketListItems(_offerbookMarketItems)
     }
 
@@ -591,6 +593,13 @@ class NodeOffersServiceFacade(
             val formattedPrice =
                 marketPriceServiceFacade.selectedMarketPriceItem.value!!.formattedPrice
             _selectedOfferbookMarket.value.setFormattedPrice(formattedPrice)
+        }
+    }
+
+    // Prices and base amounts are stored formatted, so a language change must reformat them
+    private fun observeLanguage() {
+        serviceScope.launch(Dispatchers.Default) {
+            I18nSupport.currentLanguage.collect { refreshOffersFormattedValues() }
         }
     }
 

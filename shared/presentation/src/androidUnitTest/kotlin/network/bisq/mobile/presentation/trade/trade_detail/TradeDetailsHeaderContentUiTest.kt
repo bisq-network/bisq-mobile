@@ -69,8 +69,7 @@ class TradeDetailsHeaderContentUiTest : BisqComposeUiTestBase() {
             peersUserProfile = createMockUserProfile(userName),
             peersReputationScore = ReputationScoreVO(totalScore = 100L, fiveSystemScore = 4.5, ranking = 10),
             priceDisplay = "68,420.00 USD/BTC",
-            formattedDate = "Mar 27, 2026",
-            formattedTime = "14:32",
+            formattedDateTime = "Mar 27, 2026  14:32",
             fiatPaymentMethodDisplayString = "SEPA",
             bitcoinSettlementMethodDisplayString = "On-chain",
             shortTradeId = "t-abc12",
@@ -109,7 +108,7 @@ class TradeDetailsHeaderContentUiTest : BisqComposeUiTestBase() {
             formattedTradeDuration = formattedTradeDuration,
         )
 
-    private fun formattedTradeDateTime(trade: TradeDetailsHeaderTradeUiState): String = "${trade.formattedDate} ${trade.formattedTime}"
+    private fun formattedTradeDateTime(trade: TradeDetailsHeaderTradeUiState): String = trade.formattedDateTime
 
     private fun formattedSettlementLine(trade: TradeDetailsHeaderTradeUiState): String = "${trade.fiatPaymentMethodDisplayString} / ${trade.bitcoinSettlementMethodDisplayString}"
 

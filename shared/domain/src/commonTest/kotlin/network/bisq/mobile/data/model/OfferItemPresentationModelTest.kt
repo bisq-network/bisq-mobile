@@ -1,14 +1,12 @@
 package network.bisq.mobile.data.model
 
 import network.bisq.mobile.data.replicated.common.currency.MarketVO
-import network.bisq.mobile.data.replicated.common.monetary.PriceQuoteVOFactory
-import network.bisq.mobile.data.replicated.common.monetary.PriceQuoteVOFactory.fromPrice
 import network.bisq.mobile.data.replicated.common.network.AddressByTransportTypeMapVO
 import network.bisq.mobile.data.replicated.network.identity.NetworkIdVO
 import network.bisq.mobile.data.replicated.offer.DirectionEnum
 import network.bisq.mobile.data.replicated.offer.amount.spec.QuoteSideFixedAmountSpecVO
 import network.bisq.mobile.data.replicated.offer.bisq_easy.BisqEasyOfferVO
-import network.bisq.mobile.data.replicated.offer.price.spec.FixPriceSpecVO
+import network.bisq.mobile.data.replicated.offer.price.spec.FloatPriceSpecVO
 import network.bisq.mobile.data.replicated.presentation.offerbook.OfferItemPresentationDto
 import network.bisq.mobile.data.replicated.presentation.offerbook.OfferItemPresentationModel
 import network.bisq.mobile.data.replicated.security.keys.PubKeyVO
@@ -25,10 +23,8 @@ class OfferItemPresentationModelTest {
     ): OfferItemPresentationDto {
         val market = MarketVO("BTC", "USD", "Bitcoin", "US Dollar")
         val amountSpec = QuoteSideFixedAmountSpecVO(100_00)
-        val priceSpec =
-            FixPriceSpecVO(
-                PriceQuoteVOFactory.fromPrice(100_00L, market),
-            )
+        // Market dependent, so the model keeps the given values until a market price update
+        val priceSpec = FloatPriceSpecVO(0.01)
         val makerNetworkId =
             NetworkIdVO(
                 AddressByTransportTypeMapVO(mapOf()),

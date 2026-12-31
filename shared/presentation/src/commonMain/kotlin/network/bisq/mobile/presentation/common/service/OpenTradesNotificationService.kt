@@ -349,7 +349,7 @@ class OpenTradesNotificationService(
             val isRecent = timeDifference < 10_000 // 10 seconds in milliseconds
 
             log.d {
-                "Trade ${trade.shortTradeId} taken at $takeOfferDate (formatted: ${trade.formattedDate} ${trade.formattedTime}), " +
+                "Trade ${trade.shortTradeId} taken at $takeOfferDate (formatted: ${trade.formattedDateTime}), " +
                     "current time: $currentTime, difference: ${timeDifference}ms, isRecent: $isRecent"
             }
 

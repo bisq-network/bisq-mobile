@@ -94,6 +94,7 @@ class NodeOffersServiceFacadeIntegrationTest {
 
         // Prepare offers and updated market item
         val offers = listOf(modelFloat, modelMarket, modelFixed)
+        val fixedPriceBeforeTick = modelFixed.formattedPrice.value
         val updatedMarketItem =
             MarketPriceItem(
                 market,
@@ -112,6 +113,6 @@ class NodeOffersServiceFacadeIntegrationTest {
         assertNotEquals("INIT", modelMarket.formattedBaseAmount.value)
         assertNotEquals("INIT", modelFloat.formattedBaseAmount.value)
         // Fixed offer should remain unchanged
-        assertEquals("INIT", modelFixed.formattedPrice.value)
+        assertEquals(fixedPriceBeforeTick, modelFixed.formattedPrice.value)
     }
 }

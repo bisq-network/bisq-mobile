@@ -445,8 +445,10 @@ private fun createMockOfferItem(
     isMyOffer: Boolean = false,
     isInvalidDueToReputation: Boolean = false,
     userName: String = "Satoshi",
-    formattedQuoteAmount: String = "500 EUR",
-    formattedPrice: String = "50,000",
+    quoteAmount: Long = 500_0000L,
+    fixedPrice: Long = 50_000_0000L,
+    // Market or float prices show the market dependent value the facades apply on price updates
+    formattedPrice: String = "50,000.00 BTC/EUR",
     supportedLanguageCodes: List<String> = listOf("en"),
     priceSpec: PriceSpecVO? = null,
     ageInDays: Int = 3,
@@ -455,8 +457,8 @@ private fun createMockOfferItem(
 ): OfferItemPresentationModel {
     val userProfile = createMockUserProfile(userName)
     val market = MarketVO("BTC", "EUR", "Bitcoin", "Euro")
-    val amountSpec = QuoteSideFixedAmountSpecVO(500_00)
-    val offerPriceSpec = priceSpec ?: FixPriceSpecVO(PriceQuoteVOFactory.fromPrice(50_000L, market))
+    val amountSpec = QuoteSideFixedAmountSpecVO(quoteAmount)
+    val offerPriceSpec = priceSpec ?: FixPriceSpecVO(PriceQuoteVOFactory.fromPrice(fixedPrice, market))
     val makerNetworkId =
         NetworkIdVO(
             AddressByTransportTypeMapVO(mapOf()),
@@ -489,7 +491,7 @@ private fun createMockOfferItem(
             isMyOffer = isMyOffer,
             userProfile = userProfile,
             formattedDate = "2024-01-15",
-            formattedQuoteAmount = formattedQuoteAmount,
+            formattedQuoteAmount = "",
             formattedBaseAmount = "0.01 BTC",
             formattedPrice = formattedPrice,
             formattedPriceSpec = "Fix",
@@ -512,8 +514,8 @@ private fun OfferCard_BuyPreview() {
                 createMockOfferItem(
                     direction = DirectionEnum.SELL, // Maker sells, so taker buys
                     userName = "SatoshiNakamoto",
-                    formattedQuoteAmount = "500 EUR",
-                    formattedPrice = "50,000",
+                    quoteAmount = 500_0000L,
+                    fixedPrice = 50_000_0000L,
                 ),
             onSelectOffer = {},
             userProfileIconProvider = previewUserProfileIconProvider,
@@ -532,8 +534,8 @@ private fun OfferCard_SellPreview() {
                 createMockOfferItem(
                     direction = DirectionEnum.BUY, // Maker buys, so taker sells
                     userName = "BitcoinTrader",
-                    formattedQuoteAmount = "1,000 EUR",
-                    formattedPrice = "52,000",
+                    quoteAmount = 1_000_0000L,
+                    fixedPrice = 52_000_0000L,
                 ),
             onSelectOffer = {},
             userProfileIconProvider = previewUserProfileIconProvider,
@@ -553,8 +555,8 @@ private fun OfferCard_MyOfferBuyPreview() {
                     direction = DirectionEnum.BUY,
                     isMyOffer = true,
                     userName = "MyUser",
-                    formattedQuoteAmount = "300 EUR",
-                    formattedPrice = "49,000",
+                    quoteAmount = 300_0000L,
+                    fixedPrice = 49_000_0000L,
                 ),
             onSelectOffer = {},
             userProfileIconProvider = previewUserProfileIconProvider,
@@ -574,8 +576,8 @@ private fun OfferCard_MyOfferSellPreview() {
                     direction = DirectionEnum.SELL,
                     isMyOffer = true,
                     userName = "MyUser",
-                    formattedQuoteAmount = "800 EUR",
-                    formattedPrice = "51,000",
+                    quoteAmount = 800_0000L,
+                    fixedPrice = 51_000_0000L,
                 ),
             onSelectOffer = {},
             userProfileIconProvider = previewUserProfileIconProvider,
@@ -595,8 +597,8 @@ private fun OfferCard_MyOfferBelowReputationPreview() {
                     direction = DirectionEnum.SELL,
                     isMyOffer = true,
                     userName = "MyUser",
-                    formattedQuoteAmount = "2,000 EUR",
-                    formattedPrice = "51,000",
+                    quoteAmount = 2_000_0000L,
+                    fixedPrice = 51_000_0000L,
                 ),
             isBelowOwnReputation = true,
             onSelectOffer = {},
@@ -617,8 +619,8 @@ private fun OfferCard_InvalidReputationPreview() {
                     direction = DirectionEnum.SELL,
                     isInvalidDueToReputation = true,
                     userName = "LowReputationUser",
-                    formattedQuoteAmount = "200 EUR",
-                    formattedPrice = "48,000",
+                    quoteAmount = 200_0000L,
+                    fixedPrice = 48_000_0000L,
                 ),
             onSelectOffer = {},
             userProfileIconProvider = previewUserProfileIconProvider,
@@ -637,8 +639,8 @@ private fun OfferCard_LongUserNamePreview() {
                 createMockOfferItem(
                     direction = DirectionEnum.SELL,
                     userName = "Max100CharMax100CharMax100CharMax100CharMax100CharMax100CharMax100CharMax100CharMax100CharMax100Char",
-                    formattedQuoteAmount = "1,500 EUR",
-                    formattedPrice = "53,000",
+                    quoteAmount = 1_500_0000L,
+                    fixedPrice = 53_000_0000L,
                 ),
             onSelectOffer = {},
             userProfileIconProvider = previewUserProfileIconProvider,
@@ -657,8 +659,8 @@ private fun OfferCard_ManySupportedLanguageCodesPreview() {
                 createMockOfferItem(
                     direction = DirectionEnum.SELL,
                     userName = "PolyglotTrader",
-                    formattedQuoteAmount = "750 EUR",
-                    formattedPrice = "50,500",
+                    quoteAmount = 750_0000L,
+                    fixedPrice = 50_500_0000L,
                     supportedLanguageCodes = listOf("en", "de", "es"),
                 ),
             onSelectOffer = {},
@@ -678,8 +680,8 @@ private fun OfferCard_ContactTaggedPreview() {
                 createMockOfferItem(
                     direction = DirectionEnum.SELL, // Maker sells, so taker buys
                     userName = "TopSeller",
-                    formattedQuoteAmount = "500 EUR",
-                    formattedPrice = "50,000",
+                    quoteAmount = 500_0000L,
+                    fixedPrice = 50_000_0000L,
                 ),
             contactTag = "Reliable SEPA trader",
             onSelectOffer = {},
@@ -699,8 +701,8 @@ private fun OfferCard_ContactNoTagPreview() {
                 createMockOfferItem(
                     direction = DirectionEnum.BUY, // Maker buys, so taker sells
                     userName = "NewTrader0007",
-                    formattedQuoteAmount = "150 EUR",
-                    formattedPrice = "51,000",
+                    quoteAmount = 150_0000L,
+                    fixedPrice = 51_000_0000L,
                 ),
             contactTag = "",
             onSelectOffer = {},
@@ -721,8 +723,8 @@ private fun OfferCard_MyOfferManySupportedLanguageCodesPreview() {
                     direction = DirectionEnum.BUY,
                     isMyOffer = true,
                     userName = "MyPolyglotUser",
-                    formattedQuoteAmount = "1,200 EUR",
-                    formattedPrice = "49,800",
+                    quoteAmount = 1_200_0000L,
+                    fixedPrice = 49_800_0000L,
                     supportedLanguageCodes = listOf("en", "de", "es", "fr", "pt", "it", "nl", "tr", "pl", "ru"),
                 ),
             onSelectOffer = {},
@@ -744,7 +746,7 @@ private fun OfferCard_FloatAboveMarketTodayPreview() {
             item =
                 createMockOfferItem(
                     direction = DirectionEnum.SELL,
-                    formattedPrice = "51,000",
+                    formattedPrice = "51,000.00 BTC/EUR",
                     priceSpec = FloatPriceSpecVO(0.02),
                     ageInDays = 0,
                 ),
@@ -764,7 +766,7 @@ private fun OfferCard_FloatBelowMarketOneDayPreview() {
             item =
                 createMockOfferItem(
                     direction = DirectionEnum.BUY,
-                    formattedPrice = "48,750",
+                    formattedPrice = "48,750.00 BTC/EUR",
                     priceSpec = FloatPriceSpecVO(-0.025),
                     ageInDays = 1,
                 ),
@@ -784,7 +786,7 @@ private fun OfferCard_MarketPriceOldOfferPreview() {
             item =
                 createMockOfferItem(
                     direction = DirectionEnum.SELL,
-                    formattedPrice = "50,000",
+                    formattedPrice = "50,000.00 BTC/EUR",
                     priceSpec = MarketPriceSpecVO(),
                     ageInDays = 812,
                 ),
@@ -805,7 +807,7 @@ private fun OfferCard_FloatRoundingToMarketPreview() {
             item =
                 createMockOfferItem(
                     direction = DirectionEnum.SELL,
-                    formattedPrice = "50,001",
+                    formattedPrice = "50,001.00 BTC/EUR",
                     priceSpec = FloatPriceSpecVO(0.00001),
                 ),
             onSelectOffer = {},
@@ -849,7 +851,7 @@ private fun OfferCard_MyOfferCrowdedNarrowPreview() {
                 createMockOfferItem(
                     direction = DirectionEnum.BUY,
                     isMyOffer = true,
-                    formattedQuoteAmount = "1,200 EUR",
+                    quoteAmount = 1_200_0000L,
                     priceSpec = FloatPriceSpecVO(0.0375),
                     ageInDays = 812,
                     quoteSidePaymentMethods = crowdedQuoteSidePaymentMethods,

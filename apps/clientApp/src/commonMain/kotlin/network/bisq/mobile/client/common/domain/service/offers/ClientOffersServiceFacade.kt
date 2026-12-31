@@ -32,6 +32,7 @@ import network.bisq.mobile.data.service.user_profile.UserProfileServiceFacade
 import network.bisq.mobile.domain.coroutines.DispatcherProvider
 import network.bisq.mobile.domain.utils.redactedSummary
 import network.bisq.mobile.domain.utils.resultCatching
+import network.bisq.mobile.i18n.I18nSupport
 import kotlin.concurrent.Volatile
 import kotlin.coroutines.EmptyCoroutineContext
 
@@ -105,6 +106,7 @@ class ClientOffersServiceFacade(
         super.activate()
 
         observeMarketPrice()
+        observeLanguage()
         observeAvailableMarkets()
         observeNumOffers()
         observeOffers()
@@ -588,6 +590,8 @@ class ClientOffersServiceFacade(
             }
 
             _offerbookListItems.value = list.orEmpty().filter { isShownInOfferbook(it, ignoredProfileIds) }
+            // Market and float prices otherwise keep the node's strings until the next price tick
+            refreshOffersFormattedValues()
 
             // Count-aware loading: NUM_OFFERS (from a separate, eagerly-subscribed topic) is the source
             // of truth for how many offers a market has. We only clear the spinner once the result is
@@ -608,6 +612,13 @@ class ClientOffersServiceFacade(
             } else {
                 log.d { "Keeping loading state for $selectedCurrency (knownNumOffers=$knownNumOffers, offers=${list?.size ?: 0})" }
             }
+        }
+    }
+
+    // Prices and base amounts are stored formatted, so a language change must reformat them
+    private fun observeLanguage() {
+        serviceScope.launch(dispatcherProvider.default) {
+            I18nSupport.currentLanguage.collect { refreshOffersFormattedValues() }
         }
     }
 
