@@ -1,0 +1,9 @@
+Bisq Easy 1.0.1, a polish release:
+• Trade alerts keep working after you swipe the app away
+• New "Shut down Bisq Easy" in More and in the notification
+• Ended trades that were not closed can be opened and closed again
+• Trade actions and chat stay on the trade you opened
+• Fixed prices off by a factor of 10 are caught
+• Trade log labels shown in your language
+• Remove deleted profiles from your contacts
+• Refreshed translations
