@@ -67,6 +67,7 @@ import network.bisq.mobile.domain.utils.getLogger
 import network.bisq.mobile.domain.utils.redactedSummary
 import network.bisq.mobile.domain.utils.resultCatching
 import network.bisq.mobile.i18n.i18n
+import network.bisq.mobile.i18n.i18nEnglish
 import network.bisq.mobile.node.common.domain.mapping.Mappings
 import network.bisq.mobile.node.common.domain.mapping.TradeItemPresentationModelFactory
 import network.bisq.mobile.node.common.domain.mapping.trade.toClosedTradeListItem
@@ -414,7 +415,8 @@ class NodeTradesServiceFacade(
                     val encoded: String
                     val paymentMethod = target.trade.contract.baseSidePaymentMethodSpec.paymentMethod
                     val paymentRailName = paymentMethod.paymentRail.name
-                    val proofType = Res.get("bisqEasy.tradeState.info.seller.phase3a.tradeLogMessage.paymentProof.$paymentRailName")
+                    // English: the receiver translates it, a label in the seller's language would stay untranslated
+                    val proofType = "bisqEasy.tradeState.info.seller.phase3a.tradeLogMessage.paymentProof.$paymentRailName".i18nEnglish()
                     encoded =
                         if (paymentProof == null) {
                             Res.encode(

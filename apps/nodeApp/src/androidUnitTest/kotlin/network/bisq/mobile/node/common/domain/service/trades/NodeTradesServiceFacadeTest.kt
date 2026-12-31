@@ -57,7 +57,9 @@ import network.bisq.mobile.domain.analytics.AnalyticsEvent.Trade
 import network.bisq.mobile.domain.analytics.AnalyticsService
 import network.bisq.mobile.domain.repository.TradeCancelReasonRepository
 import network.bisq.mobile.domain.repository.TradeStallClockRepository
+import network.bisq.mobile.i18n.ARGS_SEPARATOR
 import network.bisq.mobile.i18n.I18nSupport
+import network.bisq.mobile.i18n.PARAM_SEPARATOR
 import network.bisq.mobile.i18n.i18n
 import network.bisq.mobile.node.common.domain.mapping.Mappings
 import network.bisq.mobile.node.common.domain.mapping.TradeItemPresentationModelFactory
@@ -658,6 +660,25 @@ class NodeTradesServiceFacadeTest : NodeKoinIntegrationTestBase() {
                     channelService.sendTradeLogMessage(any(), any())
                 }
             } finally {
+                facade.deactivate()
+            }
+        }
+
+    @Test
+    fun `the payment proof log message sends the proof label in English so the peer can translate it`() =
+        runTest {
+            givenSelectedTrade()
+            I18nSupport.initialize("es")
+            val sent = slot<String>()
+            every { channelService.sendTradeLogMessage(capture(sent), any()) } returns CompletableFuture.completedFuture(null)
+            try {
+                assertTrue(facade.sellerConfirmBtcSent(TRADE_ID, "preimage-hex").isSuccess)
+
+                val arguments = sent.captured.substringAfter(PARAM_SEPARATOR).split(ARGS_SEPARATOR)
+                assertEquals("Preimage", arguments[1])
+                assertEquals("preimage-hex", arguments[2])
+            } finally {
+                I18nSupport.initialize("en")
                 facade.deactivate()
             }
         }

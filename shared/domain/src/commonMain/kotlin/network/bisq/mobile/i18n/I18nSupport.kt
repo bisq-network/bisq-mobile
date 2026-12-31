@@ -80,16 +80,40 @@ class I18nSupport {
                 }
             }
 
-            val tokens = encoded.split(separator)
-            val key = tokens[0]
-            if (tokens.size == 1) {
+            // Trailing empty tokens dropped, as in bisq2's Res.decode, so a text of only separators has no tokens
+            val tokens = encoded.split(separator).dropLastWhile { it.isEmpty() }
+            val key = tokens.firstOrNull() ?: ""
+            // The text shown for an unknown key contains the key, which may come from a peer, so it is not formatted
+            if (tokens.size <= 1 || !hasInLanguageOrEnglish(key)) {
                 return key.i18n()
             }
 
             val argumentList = tokens[1]
             val arguments = argumentList.split(ARGS_SEPARATOR.toString()).toTypedArray()
-            return key.i18n(*arguments)
+            return key.i18n(*localizePaymentProofLabel(key, arguments))
         }
+
+        /**
+         * The payment proof trade log carries its proof label ("Transaction ID", "Preimage") as an argument.
+         * Senders send it in English, older ones in their own language, so an argument equal to the English
+         * label is replaced by the label in the receiver's language. Any other value is shown as sent.
+         */
+        private fun localizePaymentProofLabel(
+            key: String,
+            arguments: Array<String>,
+        ): Array<String> {
+            if (key != PAYMENT_PROOF_LOG_KEY || arguments.size != 3) return arguments
+            val labelKey =
+                PAYMENT_PROOF_RAILS
+                    .map { PAYMENT_PROOF_LABEL_KEY_PREFIX + it }
+                    .firstOrNull { englishText(it) == arguments[1] }
+                    ?: return arguments
+            return arguments.copyOf().also { it[1] = labelKey.i18n() }
+        }
+
+        private const val PAYMENT_PROOF_LOG_KEY = "bisqEasy.tradeState.info.seller.phase3a.tradeLogMessage"
+        private const val PAYMENT_PROOF_LABEL_KEY_PREFIX = "$PAYMENT_PROOF_LOG_KEY.paymentProof."
+        private val PAYMENT_PROOF_RAILS = listOf("MAIN_CHAIN", "LN")
     }
 }
 
@@ -124,6 +148,14 @@ fun String.i18n(): String {
             ?.getString(this) ?: missingI18NPlaceholder(this)
     return result
 }
+
+private fun englishText(key: String): String? = GeneratedResourceBundles_en.bundles.values.firstNotNullOfOrNull { it[key] }
+
+/**
+ * The English text of the key, for an argument of a text sent to a peer, which the peer cannot translate.
+ * The receiver replaces it with its own translation where it knows the argument, e.g. a proof label.
+ */
+fun String.i18nEnglish(): String = englishText(this) ?: missingI18NPlaceholder(this)
 
 private fun missingI18NPlaceholder(key: String): String {
     val missingPlaceholderForKey = "MISSING: [${key.split(PARAM_SEPARATOR).first()}]"
