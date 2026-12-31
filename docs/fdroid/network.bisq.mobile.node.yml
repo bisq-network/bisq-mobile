@@ -24,7 +24,7 @@ AllowedAPKSigningKeys: 20425c3acefd9aa7039f708e2cb36edf9043e7187d7066f706608a8a4
 Builds:
   - versionName: 1.0.1
     versionCode: 58001
-    commit: anode_1.0.1
+    commit: dc3f45a6b76df152b34db0dc44ec16409ba07132
     subdir: apps/nodeApp
     sudo:
       - apt-get update
@@ -40,7 +40,7 @@ Builds:
 
   - versionName: 1.0.1
     versionCode: 58002
-    commit: anode_1.0.1
+    commit: dc3f45a6b76df152b34db0dc44ec16409ba07132
     subdir: apps/nodeApp
     sudo:
       - apt-get update
@@ -56,7 +56,7 @@ Builds:
 
   - versionName: 1.0.1
     versionCode: 58003
-    commit: anode_1.0.1
+    commit: dc3f45a6b76df152b34db0dc44ec16409ba07132
     subdir: apps/nodeApp
     sudo:
       - apt-get update
@@ -72,7 +72,7 @@ Builds:
 
   - versionName: 1.0.1
     versionCode: 58004
-    commit: anode_1.0.1
+    commit: dc3f45a6b76df152b34db0dc44ec16409ba07132
     subdir: apps/nodeApp
     sudo:
       - apt-get update
