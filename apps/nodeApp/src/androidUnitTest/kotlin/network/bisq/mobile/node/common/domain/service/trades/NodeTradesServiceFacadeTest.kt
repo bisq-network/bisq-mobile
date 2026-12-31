@@ -13,6 +13,7 @@ import bisq.common.monetary.Monetary
 import bisq.common.observable.Observable
 import bisq.common.observable.collection.ObservableSet
 import bisq.contract.bisq_easy.BisqEasyContract
+import bisq.i18n.Res
 import bisq.offer.bisq_easy.BisqEasyOffer
 import bisq.trade.TradeRestrictedException
 import bisq.trade.TradeService
@@ -668,6 +669,8 @@ class NodeTradesServiceFacadeTest : NodeKoinIntegrationTestBase() {
     fun `the payment proof log message sends the proof label in English so the peer can translate it`() =
         runTest {
             givenSelectedTrade()
+            // Both, as the old sender translated with bisq2's Res and the receiver uses the mobile bundles
+            Res.setAndApplyLanguageTag("es")
             I18nSupport.initialize("es")
             val sent = slot<String>()
             every { channelService.sendTradeLogMessage(capture(sent), any()) } returns CompletableFuture.completedFuture(null)
@@ -678,6 +681,7 @@ class NodeTradesServiceFacadeTest : NodeKoinIntegrationTestBase() {
                 assertEquals("Preimage", arguments[1])
                 assertEquals("preimage-hex", arguments[2])
             } finally {
+                Res.setAndApplyLanguageTag("en")
                 I18nSupport.initialize("en")
                 facade.deactivate()
             }
