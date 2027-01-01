@@ -10,12 +10,13 @@ Bisq Easy (`network.bisq.mobile.node`) ships on F-Droid through the reproducible
 - Build rules for a reproducible release: [`docs/android.md`](../android.md#building-what-the-tag-says)
 - CI check: `.github/workflows/fdroid.yml` builds every `anode_*` tag unsigned on Linux, the same way as the release. A tag push runs the workflow as it is at that tag. The tag `anode_1.0.0` predates the fix that dropped `-Pabi`, so its own run reports armeabi-v7a as different; ignore that run. To check 1.0.0, dispatch the workflow from `main` with `apps=node` and `ref=anode_1.0.0`, which builds the tag's code with the current workflow.
 
-## What is verified (1.0.0, commit `de6e8dd43`; repeat for the release submitted)
+## What is verified (1.0.1, commit `dc3f45a6b`, the release submitted; repeat for every release)
 
-- A clean macOS build (Corretto 21.0.13) and the Linux CI build (Zulu 21.0.13) of the commit are byte-identical for all four ABI splits.
-- `apksigcopier compare` (build-tools 34) of the signed release APKs against the unsigned CI build: match for arm64-v8a, x86 and x86_64. armeabi-v7a matches once both sides build with the same invocation (see below).
-- The APKs carry no proprietary Google code (`scripts/verify-fdroid-apk.py`), and the dependency gate passes (`scripts/verify-fdroid-dependencies.py`).
+- `apksigcopier compare` (build-tools 34) of the signed APKs in the GitHub release `anode_1.0.1` against the unsigned build of the tag's `fdroid.yml` run: match for all four ABI splits and the universal APK.
+- The APKs carry no proprietary Google code (`scripts/verify-fdroid-apk.py`), and the dependency gate passes (`scripts/verify-fdroid-dependencies.py`), both in that run.
+- `META-INF/version-control-info.textproto` in the release APKs names the tagged commit.
 - Signing certificate SHA-256: `20425c3acefd9aa7039f708e2cb36edf9043e7187d7066f706608a8a431f3841`.
+- Across build hosts (checked on 1.0.0, commit `de6e8dd43`): a clean macOS build (Corretto 21.0.13) and the Linux CI build (Zulu 21.0.13) are byte-identical for all four ABI splits.
 
 ## The one rule that is easy to break
 
